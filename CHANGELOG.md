@@ -1,3 +1,9 @@
+## 0.10.43 — 2026-11-26 UTC (prepared VSIX preview)
+
+- Open, create, duplicate, and copy local sessions from the Sessions panel. An already verified account can navigate during a service refresh. At offline startup, New opens a local draft that you can move into a personal session after sign-in.
+- Move a session to your personal archive, read it locally or on the account website, and return it to the list. Uploads include the visible transcript and retry after a lost connection. Website access requires the matching gateway update.
+- Session settings group agent permissions and automatic commits together, with project instructions and checks below. A copied conversation can omit optional earlier chat context when the next agent request is close to the service limit.
+
 ## 0.10.40 — 2026-11-26 UTC (prepared VSIX preview)
 
 - **Set up company access in Ukrainian, English or Russian.** Choose your language, approve sign-in in the browser, select your organization and project, then check the connection to DSHREM.

@@ -158,6 +158,9 @@ function host(options = {}) {
     if (url.endsWith('/account') && optionsHost.accountReply) { const response=await optionsHost.accountReply(options.headers.authorization, options.signal); if(response)return response; }
     if (url.endsWith('/account')) return Response.json({ tenant_id: options.headers.authorization === 'Bearer account-b' ? 'tenant-b' : 'tenant-a', ...optionsHost.account });
     if (url.endsWith('/data-preferences')) return optionsHost.preferences === 'error' ? Response.json({error:'unavailable'},{status:503}) : Response.json(optionsHost.preferences ?? {preferences:[{purpose:'analytics',state:'denied'}]});
+    if (url.includes('/session-archives/') && options.method === 'PUT') {
+      return optionsHost.archiveReply ? optionsHost.archiveReply(url, body) : Response.json({saved:true, id:url.split('/').pop()});
+    }
     if (url.endsWith('/packs')) return optionsHost.packs ? Response.json(optionsHost.packs) : Response.json({}, { status: 404 });
     if (url.endsWith('/projects') && projectFixtures) return Response.json({ projects: projectFixtures });
     if (url.endsWith('/byok') && projectFixtures) return Response.json({ connections: [] });
@@ -4363,6 +4366,11 @@ test('0.10.42 sessions switch and rename by stable ID, reject busy mutations, an
       assert.equal(app.responseWaiting(), true);
       const activeList = await ui.load();
       assert.equal(activeList.rows.find(row => row.active).outcome, 'running');
+      await ui.action(activeList, { action: 'preview', id: first });
+      const preview = app.posts.findLast(row => row.type === 'sessionPreview');
+      assert.equal(preview.id, first);
+      assert.equal(preview.body.messages.length, conversationSeed.length);
+      assert.equal((await ui.load()).activeId, activeList.activeId);
       await ui.action(activeList, { action: 'switch', id: first });
       assert.match(app.feedback.at(-1), /Wait for the current question/);
     } finally { app.releaseResponse(); await asking; }
@@ -4441,7 +4449,7 @@ test('0.10.42 settings show two enabled rules and route links to their existing 
     await app.receive({ type: 'sessionSetting', action: 'connections', scopeKey: ui.state().scopeKey });
     assert.ok(app.infos.length || app.requests.some(request => request.url.includes('/projects')));
     await app.commands.get('tvijo.chooseProject')();
-    assert.deepEqual((await ui.load()).shared, { project: 'Demo shared', thread: null, url: null });
+    assert.deepEqual((await ui.load()).shared, { project: 'Demo shared', thread: null, url: null, canStartLocal: true });
   } finally { app.close(); }
 });
 
@@ -4501,7 +4509,7 @@ test('0.10.42 the sessions screen links to the selected server thread', async ()
       { id: 'sample-thread', title: 'Selected thread' });
     await app.receive({ type: 'ready' });
     const data = await ui.load();
-    assert.deepEqual(data, { shared: { project: 'Shared', thread: 'Selected thread', url: 'https://dsh.tvijo.com/?project=sample-project&thread=sample-thread' } });
+    assert.deepEqual(data, { shared: { project: 'Shared', thread: 'Selected thread', url: 'https://dsh.tvijo.com/?project=sample-project&thread=sample-thread', canStartLocal: true } });
     await app.receive({ type: 'openSharedThread', scopeKey: ui.state().scopeKey });
     assert.equal(app.external.at(-1), data.shared.url);
   } finally { app.close(); }
@@ -4709,4 +4717,166 @@ test('R2 B toggles the effective workspace auto-commit value', async () => {
     assert.equal(workspaceValue, 'afterTask');
     assert.equal(sessionHost(app).state().sessionSettings.autoCommit, 'afterTask');
   } finally { app.close(); }
+});
+
+test('session navigation and clipboard finish while the verified account refresh is still pending', async () => {
+  const { app, state } = await seededConversation();
+  const ui = sessionHost(app);
+  app.blockResponse('/account');
+  const refresh = app.receive({type:'reconnectAccount'});
+  try {
+    while (!app.responseWaiting()) await new Promise(resolve => setImmediate(resolve));
+    const before = app.requests.length;
+    const original = state().scopeKey;
+    await app.receive({type:'copy',scopeKey:original,index:1});
+    assert.equal(app.posts.findLast(p => p.type === 'copyComplete').scopeKey, original);
+    await app.receive({type:'new',scopeKey:original});
+    assert.notEqual(state().scopeKey, original);
+    const list = await ui.load();
+    await ui.action(list,{action:'switch',id:list.rows[0].id});
+    assert.equal(state().scopeKey, original);
+    assert.equal(state().messages.length, 4);
+    assert.equal(app.requests.length, before);
+  } finally { app.releaseResponse(); await refresh; app.close(); }
+});
+
+test('a large session can be duplicated and copied without a model grant or the wire body limit', async () => {
+  const app = host();
+  try {
+    await app.receive({type:'ready'});
+    const raw = 'PRIVATE_ATTACHMENT_BYTES';
+    const large = 'длинная переписка '.repeat(14000);
+    await app.local.saveHistory(app.scope('tenant-a'), [{role:'user',content:raw,display:'Копия сессии'}, {role:'assistant',content:large}]);
+    await app.receive({type:'ready'});
+    const ui = sessionHost(app), oldScope = ui.state().scopeKey, before = app.requests.length;
+    const list = await ui.load(), id = list.rows[0].id;
+    await ui.action(list, {action:'clipboard',id});
+    assert.ok(app.copied.at(-1).endsWith(large));
+    assert.ok(!app.copied.at(-1).includes(raw));
+    await ui.action(list, {action:'duplicate',id});
+    assert.notEqual(ui.state().scopeKey, oldScope);
+    assert.equal(ui.state().messages.at(-1).content, large);
+    const second = await ui.load();
+    assert.equal(second.total, 2);
+    await ui.action(second,{action:'duplicate',id});
+    assert.equal((await ui.load()).total, 3);
+    assert.equal(app.requests.length, before);
+  } finally { app.close(); }
+});
+
+test('archive remains readable offline, retries an immutable visible snapshot and returns the original to sessions', async () => {
+  let online = false;
+  const app = host({ archiveReply:(url) => online ? Response.json({id:url.split('/').pop(),saved:true}) : Response.json({}, {status:503}) });
+  const archived = async () => {
+    const state = app.posts.findLast(p=>p.type==='state');
+    await app.receive({type:'sessionList',scopeKey:state.scopeKey,archived:true});
+    return app.posts.findLast(p=>p.type==='sessionList').result;
+  };
+  try {
+    await app.receive({type:'ready'});
+    await app.local.saveHistory(app.scope('tenant-a'), [{role:'user',display:'Question',content:'HIDDEN_ATTACH'}, {role:'assistant',content:'Answer',trace:['HIDDEN_TRACE']}]);
+    await app.receive({type:'ready'});
+    const ui=sessionHost(app), list=await ui.load(), id=list.rows[0].id;
+    await ui.action(list,{action:'archive',id});
+    assert.equal((await ui.load()).total,0);
+    const saved=await archived();
+    assert.equal(saved.rows[0].pendingUpload,true);
+    await ui.action(saved,{action:'preview',id});
+    assert.equal(app.posts.findLast(p=>p.type==='sessionPreview').body.messages[1].content,'Answer');
+    while (!app.requests.some(r=>r.url.includes('/session-archives/'))) await new Promise(resolve=>setImmediate(resolve));
+    await new Promise(resolve=>setImmediate(resolve));
+    online=true;
+    await app.receive({type:'sessionSetting',scopeKey:ui.state().scopeKey,action:'retryArchive'});
+    let latest;
+    for (let i=0;i<80;i++) { latest=await archived(); if (!latest.rows[0].pendingUpload) break; await new Promise(resolve=>setImmediate(resolve)); }
+    assert.equal(latest.rows[0].pendingUpload,false);
+    const uploads=app.requests.filter(r=>r.url.includes('/session-archives/'));
+    assert.equal(uploads.length,2); assert.deepEqual(uploads[0],uploads[1]);
+    assert.doesNotMatch(JSON.stringify(uploads[0].body),/HIDDEN_/);
+    await ui.action(latest,{action:'unarchive',id});
+    assert.equal((await ui.load()).rows[0].id,id);
+    assert.equal((await archived()).total,0);
+    assert.equal(app.requests.some(r=>r.url.endsWith('/tasks') && r.method==='POST'),false);
+  } finally { app.close(); }
+});
+
+test('a refused large snapshot remains local while the next session reaches the account', async () => {
+  const app = host({archiveReply:(url, body) => body.title === 'Oversize' ?
+    Response.json({error:{code:'request_too_large'}}, {status:413}) : Response.json({id:url.split('/').pop(),saved:true})});
+  try {
+    await app.receive({type:'ready'});
+    const ui = sessionHost(app);
+    for (const title of ['Oversize', 'Small']) {
+      await app.local.saveHistory(app.scope('tenant-a'), [{role:'user',content:title,display:title}]);
+      await app.receive({type:'ready'});
+      await app.receive({type:'sessionList',scopeKey:ui.state().scopeKey,refresh:true});
+      const list = await ui.load();
+      assert.equal(list.rows.find(r=>r.active)?.title, title);
+      await ui.action(list, {action:'archive',id:list.activeId});
+      for (let n=0; n<80; n++) {
+        await app.receive({type:'sessionList',scopeKey:ui.state().scopeKey,archived:true});
+        const row = app.posts.findLast(p=>p.type==='sessionList').result.rows.find(r=>r.title===title);
+        if (row && (row.archiveIssue || !row.pendingUpload)) break;
+        await new Promise(resolve=>setImmediate(resolve));
+      }
+    }
+    await app.receive({type:'sessionList',scopeKey:ui.state().scopeKey,archived:true});
+    const rows = app.posts.findLast(p=>p.type==='sessionList').result.rows;
+    assert.equal(rows.find(r=>r.title==='Oversize').archiveIssue, 'archiveTooLarge');
+    assert.equal(rows.find(r=>r.title==='Small').pendingUpload, false);
+    assert.equal(app.requests.filter(r=>r.url.includes('/session-archives/')).length, 2);
+  } finally { app.close(); }
+});
+
+test('continuing a copied session drops optional past turns when the agent protocol and goal still fit', async () => {
+  const catalogue = structuredClone(syntheticPacks);
+  catalogue.packs[0].instructions = 'GUIDANCE ' + 'p'.repeat(78000);
+  const app = host({packs:catalogue,chatContent:JSON.stringify(verifiedAnswer)});
+  try {
+    app.settings.set('workspaceContext','off');
+    await app.receive({type:'ready'});
+    await app.local.saveHistory(app.scope('tenant-a'),[{role:'user',content:'before',display:'before'},{role:'assistant',content:'OLD_HISTORY'.repeat(850)}]);
+    await app.receive({type:'ready'});
+    const ui=sessionHost(app), page=await ui.load();
+    await ui.action(page,{action:'duplicate',id:page.rows[0].id});
+    await app.receive({type:'ask',scopeKey:ui.state().scopeKey,agent:true,question:'Continue the discussion'});
+    const chat = app.requests.find(r=>r.url.endsWith('/chat'));
+    assert.ok(chat, 'the explicit goal fits once optional history has been removed');
+    assert.match(chat.body.messages[0].content,/GUIDANCE/);
+    assert.match(chat.body.messages[0].content,/coding agent inside VS Code/);
+    assert.doesNotMatch(chat.body.messages[0].content,/OLD_HISTORY/);
+    assert.ok(chat.body.messages.some(m=>m.content==='Continue the discussion'));
+    assert.ok(ui.state().messages.some(m=>m.content.includes('OLD_HISTORY')));
+  } finally {app.close();}
+});
+
+test('a header command issued before webview readiness opens the requested panel once', async () => {
+  const app=host();
+  try {
+    await app.commands.get('tvijo.showSessions')();
+    await app.receive({type:'ready'});
+    await app.receive({type:'ready'});
+    assert.equal(app.posts.filter(p=>p.type==='openSessions').length,1);
+  } finally {app.close();}
+});
+
+test('New opens a blank local draft during cold offline startup and adopts it only on an explicit click after verification', async () => {
+  let offline=true;
+  const app=host({accountReply:async()=>offline?Response.json({}, {status:503}):null});
+  try {
+    await app.receive({type:'ready'});
+    const before=app.requests.length;
+    await app.receive({type:'new',scopeKey:null});
+    assert.ok(app.posts.some(p=>p.type==='openLocalDraft'));
+    assert.equal(app.requests.length,before);
+    assert.equal(app.posts.findLast(p=>p.type==='state').signedIn,false);
+    offline=false;
+    await app.receive({type:'reconnectAccount'});
+    const ui=sessionHost(app), old=ui.state().scopeKey;
+    await app.receive({type:'sessionSetting',action:'adoptDraft',text:'Draft written without a connection',scopeKey:old});
+    assert.notEqual(ui.state().scopeKey,old);
+    assert.equal(ui.state().composerDraft.text,'Draft written without a connection');
+    assert.equal(app.posts.at(-1).type,'draftAdopted');
+    assert.equal(app.requests.some(r=>r.method==='POST'),false);
+  } finally {app.close();}
 });

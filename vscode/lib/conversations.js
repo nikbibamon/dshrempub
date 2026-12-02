@@ -97,6 +97,11 @@ function createConversations(storage, { now = Date.now, newId = randomUUID } = {
       const meta = index.records[index.activeId] || recordFor(index.activeId, history);
       if (history.length || meta.createdAt !== null || meta.title || meta.pinRank !== null) entries.push({ ...meta, history, active: true });
     }
+    if (legacy && legacyScope !== scope) {
+      const id = 'legacy-current:' + legacyScope;
+      const history = storage.history(legacyScope);
+      if (history.length && !index.records[id]) entries.push({ ...recordFor(id, history), history, source: legacyScope, legacyCurrent: true });
+    }
     for (const source of archives) for (const { id, raw } of storage.archives(source)) {
       const archive = normalizeArchive(id, raw);
       if (!archive || (source === scope && id === index.activeId)) continue;
@@ -113,21 +118,23 @@ function createConversations(storage, { now = Date.now, newId = randomUUID } = {
     return entries;
   }
 
-  function page(scope, legacyScope, { legacy = false, query = '', limit = PAGE_SIZE } = {}) {
+  function page(scope, legacyScope, { legacy = false, archived = false, query = '', limit = PAGE_SIZE } = {}) {
     const index = read(scope);
     const { sort, activeId, revision } = index;
     const needle = query.trim().slice(0, 200).toLowerCase();
     const matches = [];
     for (const { history, search, runs, openRun, source, archiveId, ...row } of rows(scope, legacyScope, legacy)) {
+      if (!legacy && !!row.filedAt !== archived) continue;
       const titleMatch = matchOf(row.title, needle);
       const snippet = needle && !titleMatch ? search.map(text => matchOf(text, needle, true)).find(Boolean) : null;
       if (!needle || titleMatch || snippet) matches.push({ ...row, outcome: openRun ? 'interrupted' : row.outcome,
-        measured: openRun ? 'partial' : row.measured, commit: statsFor(index, row.commit, history), titleMatch, snippet });
+        measured: openRun ? 'partial' : row.measured, commit: statsFor(index, row.commit, history), pendingUpload: !!index.outbox?.[row.archiveKey],
+        archiveIssue: index.archiveIssues?.[row.archiveKey], titleMatch, snippet });
     }
     matches.sort((a, b) => (a.pinRank ?? Infinity) - (b.pinRank ?? Infinity) ||
       (sort === 'duration' ? durationRank(a) - durationRank(b) || (b.elapsed ?? 0) - (a.elapsed ?? 0) : 0) || byDate(a, b));
     const visible = matches.slice(0, Math.max(1, Math.min(limit || PAGE_SIZE, 2000)));
-    return { rows: visible, total: matches.length, remaining: matches.length - visible.length, sort, activeId, revision,
+    return { rows: visible, total: matches.length, remaining: matches.length - visible.length, sort, activeId, revision, archived,
       hasLegacy: legacy || (legacyScope !== scope && rows(scope, legacyScope, true).length > 0) };
   }
 
@@ -146,7 +153,8 @@ function createConversations(storage, { now = Date.now, newId = randomUUID } = {
       tx = index.transition;
     }
     if (tx.phase === 'load') {
-      const target = tx.target && normalizeArchive(tx.target.id, storage.archive(tx.target.scope, tx.target.id));
+      const target = tx.target && (tx.target.legacyCurrent ? { history: storage.history(tx.target.scope) } :
+        normalizeArchive(tx.target.id, storage.archive(tx.target.scope, tx.target.id)));
       if (tx.target && !target) throw new Error('The conversation selected for this transition is missing.');
       const source = tx.reason === 'fork' && normalizeArchive(tx.from, storage.archive(scope, tx.from));
       const history = target ? target.history : source ? source.history.slice(0, tx.keep) : [];
@@ -154,12 +162,13 @@ function createConversations(storage, { now = Date.now, newId = randomUUID } = {
       index = await write(scope, { ...index, activeId: tx.to, transition: { ...tx, phase: 'cleanup' } });
       tx = index.transition;
     }
-    if (tx.target) await storage.removeArchive(tx.target.scope, tx.target.id);
+    if (tx.target && !tx.target.legacyCurrent && tx.reason === 'switch') await storage.removeArchive(tx.target.scope, tx.target.id);
     const records = { ...index.records };
     if (!tx.archive) delete records[tx.from];
     const archives = storage.archives(scope).map(({ id, raw }) => normalizeArchive(id, raw)).filter(Boolean);
-    const excess = Math.max(0, archives.length - MAX_ARCHIVES);
-    const oldest = archives.filter(row => records[row.id]?.pinRank == null).sort((a, b) =>
+    const rolling = archives.filter(row => !records[row.id]?.filedAt);
+    const excess = Math.max(0, rolling.length - MAX_ARCHIVES);
+    const oldest = rolling.filter(row => records[row.id]?.pinRank == null).sort((a, b) =>
       byDate(records[b.id] || { id: b.id, archivedAt: b.at }, records[a.id] || { id: a.id, archivedAt: a.at }));
     for (const row of oldest.slice(0, excess)) await storage.removeArchive(scope, row.id);
     const kept = new Set(storage.archives(scope).map(row => row.id));
@@ -178,7 +187,7 @@ function createConversations(storage, { now = Date.now, newId = randomUUID } = {
     return pending;
   }
 
-  function change(scope, legacyScope, action, { id, name, pin, sort, legacy = false, keep, hasDraft = false } = {}, guard) {
+  function change(scope, legacyScope, action, { id, name, pin, sort, legacy = false, keep, hasDraft = false, upload } = {}, guard) {
     return transact(scope, async index => {
       const row = id && rows(scope, legacyScope, legacy).find(entry => entry.id === id);
       if (id && !row) return 'missing';
@@ -203,6 +212,20 @@ function createConversations(storage, { now = Date.now, newId = randomUUID } = {
         await write(scope, { ...index, records });
         return;
       }
+      if (action === 'unarchive' && row?.filedAt) {
+        records[id] = { ...records[id], filedAt: null };
+        await write(scope, { ...index, records });
+        return;
+      }
+      if (action === 'archive') {
+        if (!row || legacy || row.filedAt || !upload) return 'missing';
+        records[id] = { ...(records[id] || recordFor(id, row.history, row.archivedAt)), filedAt: now(), archiveKey: upload.id, pinRank: null };
+        index = { ...index, outbox: { ...index.outbox, [upload.id]: upload.body } };
+        if (!row.active) {
+          await write(scope, { ...index, records });
+          return;
+        }
+      }
       if (action === 'delete' && row && !row.active) {
         if (legacy) return 'missing';
         delete records[id];
@@ -210,21 +233,24 @@ function createConversations(storage, { now = Date.now, newId = randomUUID } = {
         await recover(scope);
         return;
       }
-      if (action === 'switch' && (!row || row.active)) return;
+      if (action === 'switch' && (!row || row.active || row.filedAt)) return;
       const history = storage.history(scope);
       const from = index.activeId;
       const to = row && action === 'switch' ? row.id : newId();
       const previous = records[from] || recordFor(from, history);
       const at = now();
-      const archive = action !== 'delete' && !!(history.length || hasDraft || previous.createdAt !== null || previous.title || previous.pinRank !== null);
+      const archive = action !== 'delete' && !!(action === 'duplicate' && row.active || history.length || hasDraft || previous.createdAt !== null || previous.title || previous.pinRank !== null || previous.filedAt);
       if (archive) records[from] = { ...previous, archivedAt: previous.archivedAt ?? at, count: history.length };
       if (action === 'switch') {
         records[to] = index.records[to] || recordFor(to, row.history, row.archivedAt);
+      } else if (action === 'duplicate') {
+        records[to] = { ...recordFor(to, row.history), title: titleOf(name), named: true, createdAt: at, updatedAt: at };
       } else if (action === 'fork' && keep) {
         records[to] = { ...recordFor(to, history.slice(0, keep)), createdAt: at, updatedAt: at };
       }
       await write(scope, { ...index, records, transition: { phase: 'archive', reason: action, at, from, to, archive, keep,
-        target: action === 'switch' ? { scope: row.source, id: row.archiveId } : null } });
+        target: action === 'duplicate' && row.active ? { scope, id: from } :
+          action === 'switch' || action === 'duplicate' ? { scope: row.source, id: row.archiveId, legacyCurrent: row.legacyCurrent } : null } });
       await recover(scope);
       return 'changed';
     }, guard);
@@ -280,7 +306,22 @@ function createConversations(storage, { now = Date.now, newId = randomUUID } = {
     });
   }
 
-  return { read, rows, page, change, saveHistory, beginRun, finishRun, undoCommit, invalidate,
+  function recordArchiveResult(scope, key, issue = null) {
+    return transact(scope, async index => {
+      if (!Object.hasOwn(index.outbox || {}, key)) return;
+      const archiveIssues = { ...index.archiveIssues };
+      if (issue) {
+        if (archiveIssues[key] !== issue) await write(scope, { ...index, archiveIssues: { ...archiveIssues, [key]: issue } });
+      } else {
+        const outbox = { ...index.outbox };
+        delete outbox[key];
+        delete archiveIssues[key];
+        await write(scope, { ...index, outbox, archiveIssues });
+      }
+    });
+  }
+
+  return { read, rows, page, change, saveHistory, beginRun, finishRun, undoCommit, invalidate, recordArchiveResult,
     commitRevoked: (scope, hash) => revoked(read(scope), hash),
     resume: scope => transact(scope, index => {
       if (index.revision) return index;
@@ -295,4 +336,4 @@ function createConversations(storage, { now = Date.now, newId = randomUUID } = {
     }) };
 }
 
-module.exports = { createConversations, PAGE_SIZE };
+module.exports = { createConversations, PAGE_SIZE, visibleText };

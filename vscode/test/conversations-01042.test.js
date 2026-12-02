@@ -342,3 +342,28 @@ test('R2 B a Markdown divider and Task 2 heading do not hide the rest of an answ
   ]);
   assert.equal(f.page({ query: 'publish the documentation' }).total, 1);
 });
+
+test('folderless verified history opens by explicit choice and retains its original stored transcript', async () => {
+  const f=fixture(), history=[question('Saved before folder sessions existed')];
+  await f.storage.saveHistory(legacy,history);
+  assert.equal(f.page().total,0);
+  const row=f.page({legacy:true}).rows[0];
+  await f.change('switch',{id:row.id,legacy:true});
+  assert.deepEqual(f.storage.history(scope),history);
+  assert.deepEqual(f.storage.history(legacy),history);
+  assert.equal(f.page().rows[0].title,'Saved before folder sessions existed');
+});
+
+test('explicitly archived sessions survive rolling history retention and are visible only in Archive', async () => {
+  const f=fixture();
+  await f.storage.saveHistory(scope,[question('Keep my archive')]);
+  await f.sessions.resume(scope);
+  await f.change('archive',{id:scope,upload:{id:'fixture',body:{title:'Keep my archive',messages:[]}}});
+  for(let i=0;i<52;i++){
+    await f.sessions.saveHistory(scope,f.sessions.read(scope).activeId,[question('Session '+i)]);
+    await f.change('new');
+  }
+  assert.equal(f.page({query:'Keep my archive'}).total,0);
+  assert.equal(f.page({archived:true}).rows[0].id,scope);
+  assert.ok(f.sessions.read(scope).outbox.fixture);
+});

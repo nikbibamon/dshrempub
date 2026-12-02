@@ -264,6 +264,7 @@ nav{flex-shrink:0}.run-chip{font-size:11px;padding:3px 6px;border:1px solid var(
   let followPaused = false;
   let liveQuestion = null, lastSubmitted = null, liveFrom = '', submittedBridgeId = null;
   const saved = vscode.getState?.();
+  const scratchDrafts = Object.assign(Object.create(null), saved?.scratchDrafts || {});
   const draftModeExplicit = saved?.draftModeExplicit && typeof saved.draftModeExplicit === 'object' ? {...saved.draftModeExplicit} : {};
   let modeExplicit = false;
   const draftModes = saved?.draftModes && typeof saved.draftModes === 'object' ? {...saved.draftModes} : {};
@@ -282,7 +283,7 @@ nav{flex-shrink:0}.run-chip{font-size:11px;padding:3px 6px;border:1px solid var(
   let agentHeight = Number.isFinite(saved?.agentHeight) ? Math.max(70, Math.min(600, saved.agentHeight)) : 180;
   let agentCollapsed = saved?.agentCollapsed === true;
   let agentStatus = '';
-  const saveState = () => { if (scopeKey) { drafts[composerScope || scopeKey] = question.value; draftModes[composerScope || scopeKey] = uiMode; draftModeExplicit[composerScope || scopeKey] = modeExplicit; } vscode.setState?.({drafts,draftModes,draftModeExplicit,draftTimes,legacyDraft,locale,theme,engineering,mode:uiMode,composerScope,agentHeight,agentCollapsed}); };
+  const saveState = () => { if (scopeKey) { drafts[composerScope || scopeKey] = question.value; draftModes[composerScope || scopeKey] = uiMode; draftModeExplicit[composerScope || scopeKey] = modeExplicit; } vscode.setState?.({...(Object.keys(scratchDrafts).length ? {scratchDrafts} : {}),drafts,draftModes,draftModeExplicit,draftTimes,legacyDraft,locale,theme,engineering,mode:uiMode,composerScope,agentHeight,agentCollapsed}); };
   const agentPanel = document.getElementById('agent-details');
   const agentToggle = document.getElementById('agent-toggle');
   const agentResize = document.getElementById('agent-resize');
@@ -323,6 +324,7 @@ nav{flex-shrink:0}.run-chip{font-size:11px;padding:3px 6px;border:1px solid var(
   const sessionCopy = ${sessionCopy.toString()};
   const bindSessions = ${bindSessions.toString()};
   const sessions = bindSessions(document, {
+    scratchDrafts, persistScratch: saveState,
     post, locale: () => locale, currentScope: () => scopeKey, hasLiveQuestion: () => !!liveQuestion, showChat: () => setTab('chat'),
     focusChat: () => question.focus(),
     showRules: () => { sessions.hide(); setDrawer(true); document.getElementById('loaded-rules').setAttribute('tabindex', '-1'); document.getElementById('loaded-rules').focus(); },
@@ -1046,6 +1048,7 @@ nav{flex-shrink:0}.run-chip{font-size:11px;padding:3px 6px;border:1px solid var(
         const actions = document.createElement('div'); actions.className = 'answer-actions';
         for (const [type, label] of [['copy',t('copy')],['openAnswer',t('openAnswer')]]) {
           const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
+          if (type === 'copy') button.id = 'copy-answer-' + index;
           button.addEventListener('click', () => post({type,index})); actions.append(button);
         }
         if(item.autoCommit?.hash){const undo=document.createElement('button');undo.type='button';undo.textContent=locale==='ru'?'Отменить коммит':'Undo commit';undo.disabled=running || submitting;undo.addEventListener('click',()=>post({type:'undoCommit',index}));actions.append(undo);}
@@ -1150,9 +1153,17 @@ nav{flex-shrink:0}.run-chip{font-size:11px;padding:3px 6px;border:1px solid var(
   }
   window.addEventListener('message', event => {
     const data = event.data;
+    if (data.type === 'copyComplete' && data.scopeKey === scopeKey) {
+      const text = locale === 'ru' ? 'Ответ скопирован' : locale === 'uk' ? 'Відповідь скопійовано' : 'Answer copied';
+      state.textContent = text;
+      const control = document.getElementById('copy-answer-' + data.index);
+      if (control) control.textContent = text;
+      return;
+    }
+    if (data.type === 'openLocalDraft') { sessions.openLocalDraft(); return; }
     if (data.type === 'openSessions') { sessions.openList(); return; }
     if (data.type === 'openSessionSettings') { sessions.openSettings(); return; }
-    if (['sessionList', 'sessionChanged', 'sessionOpened'].includes(data.type)) { sessions.message(data); return; }
+    if (['sessionList', 'sessionChanged', 'sessionOpened', 'sessionPreview', 'draftAdopted'].includes(data.type)) { sessions.message(data); return; }
     if (data.type === 'state' && ['blue','violet','teal','amber','mono','spectrum'].includes(data.colorTheme)) document.body.setAttribute('data-palette',data.colorTheme);
     if(data.type === 'chooseFolder'){openFolderBrowser();return;}
     if(data.type === 'openSettings'){setDrawer(true);return;}

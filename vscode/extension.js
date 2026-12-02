@@ -63,6 +63,10 @@ function activate(context) {
   const packageObsolete = () => runningPackageMarkedObsolete(context.extensionPath || __dirname);
   let deviceLoginActive = false;
   let chatView = null;
+  let readySessionView = null, pendingSessionPanel = null;
+  const sessionArchive = require('./lib/session-archive');
+  const archiveUploads = new Map(), archiveRetryAt = new Map();
+  let sharedCreation = null;
   const runJournals = createRunJournal(context.globalStorageUri?.fsPath);
   const activeJournals = new Set();
   const draftTimers = new Map();
@@ -353,7 +357,7 @@ function activate(context) {
   const sharedSession = scope => {
     const selected = shared.selection(scope);
     return selected && { project: selected.projectName, thread: selected.threadId ? selected.threadTitle || selected.threadId : null,
-      url: sharedThreadUrl(selected) };
+      url: sharedThreadUrl(selected), canStartLocal: identity?.credential?.kind !== 'project' };
   };
   function sessionPage(scope, query = {}) {
     const selection = sharedSession(scope);
@@ -481,12 +485,19 @@ function activate(context) {
 
   const client = () => core.createClient({ base: vscode.workspace.getConfiguration('tvijo').get('apiBase') });
 
+  let renderedPack = null;
+  const packViewKey = () => JSON.stringify([permissionFolder()?.uri.fsPath, vscode.workspace.getConfiguration('tvijo').get('pack', '')]);
   async function currentPack(auth) {
+    const key = packViewKey();
     const verified = await packCache.read(auth, core.createClient({ base: auth.api_base }));
     const catalogue = verified || [];
     settingsPackCatalogue = {base:auth.api_base,token:auth.access_token,data:catalogue};
     const selection = await packs.selectPack(catalogue, vscode.workspace.getConfiguration('tvijo').get('pack', ''), permissionFolder()?.uri.fsPath);
-    return { catalogue, catalogueCount: verified?.length ?? null, ...selection };
+    const value = { catalogue, catalogueCount: verified?.length ?? null, ...selection };
+    if (identity?.token === auth.access_token && identity.base === auth.api_base && packViewKey() === key) {
+      renderedPack = { token: auth.access_token, key, value };
+    }
+    return value;
   }
   function updatePackStatus(selection, auth, savedSessionState) {
     const available = !!selection?.catalogue.length;
@@ -517,6 +528,7 @@ function activate(context) {
     ], { title: L('Skill pack', 'Пакет навыков'), placeHolder: L('Choose expert guidance for this project', 'Выберите экспертные инструкции для проекта'), matchOnDescription: true });
     if (!picked || !await isCurrentAuth(auth)) return;
     await vscode.workspace.getConfiguration('tvijo').update('pack', picked.id, vscode.workspace.workspaceFolders?.length ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+    await currentPack(auth);
     await postChatState();
   });
 
@@ -798,6 +810,17 @@ function activate(context) {
     return authorizeSavedAuth(await readAuth(), attempt);
   }
 
+  // A local action on an already verified account needs no new service round trip.
+  // A changed credential or cold start must still pass the normal verification.
+  async function localSessionAuth() {
+    const attempt = authAttempt, auth = await readAuth();
+    if (identity && !savedAuthProblem(auth) && sameCredential(identity.credential, auth) &&
+        selectedAuthKey() === auth.secretKey && attempt === authAttempt && !authDisposed && signOutAttempt !== attempt) {
+      return { ...auth, scope: identity.scope, tenant_id: identity.tenant, authEpoch: attempt, viewScope: currentViewScope(identity.scope) };
+    }
+    return authorizeSavedAuth(auth, attempt);
+  }
+
   async function authorizeSavedAuth(auth, attempt, { refresh = false, background = false } = {}) {
     if (signOutAttempt === authAttempt) throw new core.ServiceError('unauthorized', 'Sign in first: run "Tvijo: Sign in".');
     const problem = savedAuthProblem(auth);
@@ -828,7 +851,7 @@ function activate(context) {
       attachments = next ? (tenantAttachments.get(currentViewScope(next.scope)) || []) : [];
       customerBot?.stop(); customerBot = null;
       byokSelection.clear();
-      packCache.clear();
+      packCache.clear(); renderedPack = null;
       settingsHostProbe=null;
       for(const panel of reportPanels)panel.dispose();reportPanels.clear();
       updatePackStatus(null, next);
@@ -858,6 +881,7 @@ function activate(context) {
     }
     if (authDisposed || attempt !== authAttempt) return;
     if (!auth || !packAvailable) updatePackStatus(null, auth, accountPresentation(expected).authState);
+    if (auth && chatView) await postChatState();
     if (auth && !busy && !attaching && shared.selection(auth.scope)?.threadId) {
       try { await loadSharedThread(auth, shared.selection(auth.scope)); }
       catch { /* Keep the last verified thread snapshot; Refresh shared server thread exposes errors. */ }
@@ -872,6 +896,7 @@ function activate(context) {
       catch (error) { lastError = {text:localizedMessage(error),action:errorAction(error)}; }
       finally { reconnecting = false; }
     }
+    retryArchives(auth);
     if (chatView) await postChatState();
   }
 
@@ -929,7 +954,8 @@ function activate(context) {
     let pack = null, catalogueCount = null;
     if (signedIn) {
       const epoch = authAttempt;
-      const selection = await currentPack(auth);
+      const selection = renderedPack?.token === auth.access_token && renderedPack.key === packViewKey()
+        ? renderedPack.value : { catalogue: [], catalogueCount: null };
       if (!await isCurrentAuth({ ...auth, scope, authEpoch: epoch, viewScope: nextAgentScope })) return;
       catalogueCount = selection.catalogueCount;
       pack = selection.catalogue.length ? (packs.publicSelection(selection, uiLocale()) || { label: L('Choose skill pack', 'Выбрать пакет навыков'), summary: '' }) : null;
@@ -956,7 +982,7 @@ function activate(context) {
     const autoCommit = autoCommitSetting(guessedFolder);
     const sessionSettings = customizationState({
       project: guessedFolder?.name || (guessedFolder && path.basename(guessedFolder.uri.fsPath)),
-      rules: rulesSnapshot?.files || projectRulesHost.loaded(), rulesStatus: rulesSnapshot?.status,
+      lintProfiles: syntaxChecks.configuredProfiles?.(guessedFolder) || [], rules: rulesSnapshot?.files || projectRulesHost.loaded(), rulesStatus: rulesSnapshot?.status,
       rulesNeedConsent: contextChoice === 'ask' && rulesSnapshot?.status === 'included',
       scanTruncated: projectRulesHost.scanTruncated(), catalogueCount, pack, packScope: vscode.workspace.workspaceFolders?.length ? 'workspace' : 'user',
       autoCommit: autoCommit.value, autoCommitScope: autoCommit.scope,
@@ -965,7 +991,9 @@ function activate(context) {
     const sessions = scope && (!history.length || shared.selection(scope)) ? sessionPage(scope, { limit: 5 }) : null;
     const sessionRevision = sessionIndex?.revision ?? null;
     const submission = signedIn && liveSubmission?.owner.key === nextAgentScope && ownsView(liveSubmission.owner) ? liveSubmission : null;
-    const state = { type: 'state', sessionSettings, sessions, sessionRevision, activePermissions, conversationEditable:!!folderScope, colorTheme:vscode.workspace.getConfiguration('tvijo').get('colorTheme','blue'), orchestration:{enabled:orchestration.enabled(),coordinator:'ds41f',policy:vscode.workspace.getConfiguration('tvijo').get('orchestration.workerPolicy','sol')}, autoCommit:autoCommit.value, loadedRules:projectRulesHost.loaded?.() || [],rulesScanTruncated:projectRulesHost.scanTruncated(), runtimeVersion:context.extension?.packageJSON?.version || require('./package.json').version, composerMode:scope ? composerMode({scope}) : null, workspacePath:guessedFolder?.uri.fsPath || refusedCandidate?.fsPath || '', fullAccess:access, scopeKey:nextAgentScope, composerScope:scope ? recoveryScope({scope}) : null, messages, signedIn, pack, interrupted:journalState.runs, recoveryNotes:journalState.notes, composerDraft:journalState.draft, liveQuestion:submission?.question || null, liveFrom:submission?.from || '', botSetupNeeded, bridgeEnabled:vscode.workspace.getConfiguration('tvijo').get('bridge.enabled', false) === true, agentMap:buildAgentMap(agentMaps.get(nextAgentScope)), runSession:sessionChips.viewState(agentMaps.get(nextAgentScope)), sharedThreadUrl: scope ? sharedThreadUrl(shared.selection(scope)) : null, busy, attaching, pending: recovery, legacyHistory: !!local.legacyHistory().length || !!(scope && local.history(scope).length), account: signedIn ? accountSnapshot : null, locale: uiLocale(), options, error: error && error.text ? error : lastError || (projectRulesHost.scanTruncated() && !access.enabled?{text:L('Rules scan truncated. Further commands require confirmation for this task.','Сканирование правил усечено. Следующие команды этой задачи требуют подтверждения.'),action:'rulesSettings'}:null) || ((projectRulesHost.loaded?.() || []).some(row=>row.quarantined)?{text:L('Rules changed outside an approved direct edit. Quarantined rules are excluded from future requests until you re-enable them in ⚙.','Правила изменены вне одобренной прямой правки. Правила в карантине исключены из следующих запросов до повторного включения в ⚙.'),action:'rulesSettings'}:null), authState, authError, workspaceSelected:!!guessedFolder, projectLabel:guessedFolder ? (guessedFolder.name || path.basename(guessedFolder.uri.fsPath)) : refusedCandidate ? path.basename(refusedCandidate.fsPath) : L('Choose project','Выбрать проект'), context: { mode: vscode.workspace.getConfiguration('tvijo').get('workspaceContext', 'ask'), last: lastContextSummary }, activity: lastActivity,
+    const localDraftKey = auth?.access_token && auth.api_base === client().base && auth.kind !== 'project'
+      ? createHash('sha256').update(JSON.stringify(['scratch', auth.api_base, auth.access_token, activeWorkspace.identity(guessedFolder)])).digest('hex') : null;
+    const state = { type: 'state', localDraftKey, sessionSettings, sessions, sessionRevision, activePermissions, conversationEditable:!!folderScope, canAdoptLocalDraft:signedIn && auth.kind !== 'project', colorTheme:vscode.workspace.getConfiguration('tvijo').get('colorTheme','blue'), orchestration:{enabled:orchestration.enabled(),coordinator:'ds41f',policy:vscode.workspace.getConfiguration('tvijo').get('orchestration.workerPolicy','sol')}, autoCommit:autoCommit.value, loadedRules:projectRulesHost.loaded?.() || [],rulesScanTruncated:projectRulesHost.scanTruncated(), runtimeVersion:context.extension?.packageJSON?.version || require('./package.json').version, composerMode:scope ? composerMode({scope}) : null, workspacePath:guessedFolder?.uri.fsPath || refusedCandidate?.fsPath || '', fullAccess:access, scopeKey:nextAgentScope, composerScope:scope ? recoveryScope({scope}) : null, messages, signedIn, pack, interrupted:journalState.runs, recoveryNotes:journalState.notes, composerDraft:journalState.draft, liveQuestion:submission?.question || null, liveFrom:submission?.from || '', botSetupNeeded, bridgeEnabled:vscode.workspace.getConfiguration('tvijo').get('bridge.enabled', false) === true, agentMap:buildAgentMap(agentMaps.get(nextAgentScope)), runSession:sessionChips.viewState(agentMaps.get(nextAgentScope)), sharedThreadUrl: scope ? sharedThreadUrl(shared.selection(scope)) : null, busy, attaching, pending: recovery, legacyHistory: !!local.legacyHistory().length || !!(scope && local.history(scope).length), account: signedIn ? accountSnapshot : null, locale: uiLocale(), options, error: error && error.text ? error : lastError || (projectRulesHost.scanTruncated() && !access.enabled?{text:L('Rules scan truncated. Further commands require confirmation for this task.','Сканирование правил усечено. Следующие команды этой задачи требуют подтверждения.'),action:'rulesSettings'}:null) || ((projectRulesHost.loaded?.() || []).some(row=>row.quarantined)?{text:L('Rules changed outside an approved direct edit. Quarantined rules are excluded from future requests until you re-enable them in ⚙.','Правила изменены вне одобренной прямой правки. Правила в карантине исключены из следующих запросов до повторного включения в ⚙.'),action:'rulesSettings'}:null), authState, authError, workspaceSelected:!!guessedFolder, projectLabel:guessedFolder ? (guessedFolder.name || path.basename(guessedFolder.uri.fsPath)) : refusedCandidate ? path.basename(refusedCandidate.fsPath) : L('Choose project','Выбрать проект'), context: { mode: vscode.workspace.getConfiguration('tvijo').get('workspaceContext', 'ask'), last: lastContextSummary }, activity: lastActivity,
       workflow: scope && shared.selection(scope) ? (byokSelection.get({...auth,scope,authEpoch:authAttempt},shared.selection(scope).projectId) ? 'BYOK · ' : 'Managed · ') + 'Tvijo ' + vscode.workspace.getConfiguration('tvijo').get('service', 'standard') : vscode.workspace.getConfiguration('tvijo').get('model', 'ds41f') + ' · ' + vscode.workspace.getConfiguration('tvijo').get('agentMode', 'single'),
       attachments: signedIn ? attachments.map(files.attachmentSummary) : [],
       imageAnalysis: signedIn ? imagePresentation(view) : null,
@@ -1439,7 +1467,7 @@ function activate(context) {
           const choice=await vscode.window.showWarningMessage(L('Agent reached '+steps+' steps. Continue within the same $'+taskBudget.ceiling+' budget?','Агент выполнил '+steps+' шагов. Продолжить в том же бюджете $'+taskBudget.ceiling+'?'),{modal:true},more,L('Finish with summary','Завершить с итогом'));
           await guard();return choice===more?30:0;
         },
-        ask: async ({ messages, step, signal, finalization = false }) => {
+        ask: async ({ messages, systemWithoutHistory, step, signal, finalization = false }) => {
           rewindStep = step;
           await guard();
           verifyAgentSaves();
@@ -1468,7 +1496,13 @@ function activate(context) {
             stepMessages = packs.packMessages(bounded,pack);
             await postActivity('context',L('Automatic project context omitted to fit the service request limits.','Автоконтекст проекта пропущен, чтобы уложиться в ограничения запроса сервиса.'));
           }
-          if (!shared.selection(auth.scope)) stepMessages = fitContext(stepMessages,stepAccount,{preserveFirstUser:true}).messages;
+          if (!shared.selection(auth.scope)) {
+            if (systemWithoutHistory && (!core.previewFits(stepMessages, stepAccount) || core.gatewayMessageBytes(stepMessages) > 90000)) {
+              bounded[0] = { ...bounded[0], content: systemWithoutHistory };
+              stepMessages = packs.packMessages(bounded, pack);
+            }
+            stepMessages = fitContext(stepMessages, stepAccount, { preserveFirstUser: true }).messages;
+          }
           core.validateMessages(stepMessages);
           let finalIdempotencyKey;
           const answer=await require('./lib/step-retry').askWithRetry({step,signal,
@@ -1746,9 +1780,8 @@ function activate(context) {
     if (error?.code === 'bot_account_setup') { botSetupNeeded = true; if (botAutostart) { void postChatState(); return; } }
     const message = localizedMessage(error);
     if (chatView) {
-      lastError = {text:message,action:errorAction(error)};
-      void postChatState('',lastError);
-      return;
+      lastError = {text:message,action:errorAction(error),code:error?.code};
+      return postChatState('',lastError);
     }
     const signIn = L('Sign in', 'Войти');
     const usage = L('View usage', 'Открыть расходы');
@@ -1772,7 +1805,7 @@ function activate(context) {
   function command(id, fn) {
     handlers.set(id, fn);
     context.subscriptions.push(vscode.commands.registerCommand(id, async (...args) => {
-      try { await fn(...args); } catch (error) { report(error); } finally { if (!['tvijo.rewind', 'tvijo.showSessions', 'tvijo.sessionCustomizations'].includes(id)) await refreshStatus(); }
+      try { await fn(...args); } catch (error) { await report(error); } finally { if (!['tvijo.rewind', 'tvijo.showSessions', 'tvijo.sessionCustomizations', 'tvijo.newConversation', 'tvijo.conversations'].includes(id)) await refreshStatus(); }
     }));
   }
 
@@ -1795,12 +1828,19 @@ function activate(context) {
     const title = await vscode.window.showInputBox({ title: 'New shared thread', prompt: 'Stored on the Tvijo server and available in your browser.', value: 'New conversation' });
     if (!title?.trim()) throw new core.ServiceError('interrupted', 'Thread creation cancelled.');
     if (!await isCurrentAuth(auth) || currentViewScope(auth.scope) !== scope) throw new core.ServiceError('account_changed', 'The account or project changed.');
-    const thread = await workspaceClient(client(), auth.access_token).createThread(selected.projectId, title.trim().slice(0, 120));
+    const name = title.trim().slice(0, 120);
+    const key = JSON.stringify([auth.scope, scope, name]);
+    if (sharedCreation?.key !== key) sharedCreation = { key, id: randomUUID() };
+    await postChatState(L('Creating a shared thread…', 'Создаю общую сессию…'));
+    const thread = await workspaceClient(client(), auth.access_token).createThread(selected.projectId, name, sharedCreation.id);
+    if (sharedCreation?.key === key) sharedCreation = null;
     if (!await isCurrentAuth(auth) || currentViewScope(auth.scope) !== scope) throw new core.ServiceError('account_changed', 'The thread was created in its original project. Reopen that project to see it.');
     await selectShared(auth.scope, { id: selected.projectId, name: selected.projectName }, thread);
     delete auth.viewScope;
     attachments = [];
-    await loadSharedThread(auth, shared.selection(auth.scope));
+    shared.remember(auth.scope, shared.selection(auth.scope), []);
+    lastError = null;
+    await chatView?.webview.postMessage({type:'sessionOpened', scopeKey:scope});
     await postChatState();
   }
 
@@ -1869,6 +1909,7 @@ function activate(context) {
     if (pick.create) return createSharedThread(auth);
     await selectShared(auth.scope, { id: selected.projectId, name: selected.projectName }, pick.thread);
     attachments = [];
+    await postChatState();
     await loadSharedThread(auth, shared.selection(auth.scope));
     await postChatState();
   });
@@ -2881,16 +2922,22 @@ function activate(context) {
     }
   }
 
-  command('tvijo.newConversation', async () => {
+  command('tvijo.newConversation', async expectedScope => {
     ensureIdle();
-    const auth = await requireAuth();
+    const credential = await readAuth();
+    if (!identity || savedAuthProblem(credential) || !sameCredential(identity.credential, credential)) {
+      if (typeof expectedScope !== 'string') await openSessionPanel('openLocalDraft');
+      return;
+    }
+    const auth = await localSessionAuth();
+    if (typeof expectedScope === 'string' && expectedScope !== auth.viewScope) return;
     ensureIdle();
     lastError = null; lastAgentOutcome = null;
     if (shared.selection(auth.scope)) return createSharedThread(auth);
     await changeSession(auth, await sessionGuard(auth), 'new');
     draftSequence++;
     await postChatState();
-    vscode.window.showInformationMessage('Tvijo: new conversation started.');
+    await chatView?.webview.postMessage({ type: 'sessionOpened', scopeKey: currentViewScope(auth.scope) });
   });
 
   // A restored question goes ahead of the draft for this conversation.
@@ -2914,7 +2961,7 @@ function activate(context) {
   const restoreUndos = new Map();
   async function branchConversation(message, kind) {
     ensureIdle();
-    const auth = await requireAuth();
+    const auth = await localSessionAuth();
     if (message.scopeKey !== currentViewScope(auth.scope)) return;
     if (shared.selection(auth.scope)) throw new core.ServiceError('conversation_shared', L('A shared server thread cannot be rewound: its messages live on the service. Start a new thread, or work in a local workspace conversation.', 'Общий серверный тред нельзя откатить: его сообщения хранятся на сервисе. Начните новый тред или работайте в локальном диалоге рабочей области.'));
     const saved = await sessionGuard(auth, conversations.read(localScope(auth.scope)).revision);
@@ -2974,13 +3021,13 @@ function activate(context) {
 
   command('tvijo.conversations', async () => {
     ensureIdle();
-    const auth = await requireAuth();
+    const auth = await localSessionAuth();
     if (shared.selection(auth.scope)) throw new core.ServiceError('conversation_shared', L('Saved conversations belong to a local workspace conversation. A shared thread lives on the server.', 'Сохранённые диалоги относятся к локальному диалогу рабочей области. Общий тред хранится на сервере.'));
     const scope = localScope(auth.scope);
     const { revision } = conversations.read(scope);
     const guard = await sessionGuard(auth, revision);
     const reasons = { new: L('cleared', 'очищен'), fork: L('before a fork', 'до ветвления'), switch: L('replaced by another', 'заменён другим') };
-    const localRows = conversations.rows(scope, auth.scope).filter(row => !row.active);
+    const localRows = conversations.rows(scope, auth.scope).filter(row => !row.active && !row.filedAt);
     const legacyRows = conversations.rows(scope, auth.scope, true);
     const items = [...localRows, ...legacyRows].map(row => {
       const legacy = row.source === auth.scope;
@@ -3001,17 +3048,64 @@ function activate(context) {
   });
 
   async function openSessionPanel(type) {
+    pendingSessionPanel = type;
     await vscode.commands.executeCommand('tvijo.chat.focus');
+    await deliverSessionPanel();
+  }
+  async function deliverSessionPanel() {
+    const view = chatView;
+    if (!pendingSessionPanel || !view || readySessionView !== view) return;
+    const type = pendingSessionPanel;
+    pendingSessionPanel = null;
+    await view.webview.postMessage({ type });
     await postChatState();
-    await chatView?.webview.postMessage({ type });
   }
   command('tvijo.showSessions', () => openSessionPanel('openSessions'));
   command('tvijo.sessionCustomizations', () => openSessionPanel('openSessionSettings'));
 
   const sessionSettingsCommands = {
-    pack: 'tvijo.choosePack', lint: 'tvijo.configureAutoLint', connections: 'tvijo.connections',
+    pack: 'tvijo.choosePack', lint: 'tvijo.configureAutoLint', lintOff: 'tvijo.disableAutoLint', connections: 'tvijo.connections',
     resources: 'tvijo.resources', thread: 'tvijo.chooseThread', refreshThread: 'tvijo.refreshThread'
   };
+
+  function syncArchives(auth, manual, target) {
+    const folder = localScope(auth.scope);
+    if (archiveUploads.has(folder)) return archiveUploads.get(folder);
+    const current = () => isCurrentAuth({ ...auth, viewScope: undefined });
+    const uploading = (async () => {
+      const { outbox = {}, archiveIssues = {} } = conversations.read(folder);
+      const pending = target ? [target].filter(id => Object.hasOwn(outbox, id)) : Object.keys(outbox);
+      const ids = pending.filter(id => !archiveIssues[id] || manual);
+      for (const id of ids.slice(0, 16)) {
+        if (!await current() || localScope(auth.scope) !== folder) break;
+        try {
+          const receipt = await core.createClient({ base: auth.api_base }).request('/session-archives/' + id, {
+            method: 'PUT', token: auth.access_token, body: outbox[id], timeoutMs: 12000
+          });
+          if (receipt?.id !== id || receipt.saved !== true) throw new Error('Missing archive receipt');
+          await conversations.recordArchiveResult(folder, id);
+        } catch (error) {
+          if (![400, 409, 413].includes(error.status)) throw error;
+          const issue = error.status === 413 ? 'archiveTooLarge' : error.serverCode === 'session_archive_quota' ? 'archiveQuota' : 'archiveRefused';
+          await conversations.recordArchiveResult(folder, id, issue);
+        }
+      }
+      archiveRetryAt.delete(folder);
+    })().catch(() => { archiveRetryAt.set(folder, Date.now() + 5 * 60000); })
+      .finally(async () => {
+        archiveUploads.delete(folder);
+        if (await current() && localScope(auth.scope) === folder) await postChatState();
+      });
+    archiveUploads.set(folder, uploading);
+    return uploading;
+  }
+
+  function retryArchives(auth, manual = false, target) {
+    if (!auth || shared.selection(auth.scope)) return;
+    const folder = localScope(auth.scope);
+    if ((manual || !(archiveRetryAt.get(folder) > Date.now())) && Object.keys(conversations.read(folder).outbox || {}).length)
+      void syncArchives(auth, manual, target).catch(() => {});
+  }
 
   async function handleSessionMessage(view, message) {
     const scope = identity?.scope, scopeKey = scope ? currentViewScope(scope) : null;
@@ -3021,19 +3115,69 @@ function activate(context) {
       const result = scope ? sessionPage(scope, {
         query: typeof message.query === 'string' ? message.query.slice(0, 200) : '',
         limit: Number.isSafeInteger(message.limit) ? message.limit : PAGE_SIZE,
-        legacy: message.legacy === true
+        legacy: message.legacy === true, archived: message.archived === true
       }) : null;
       await view.webview.postMessage({ type: 'sessionList', scopeKey, requestId: message.requestId, result });
       return;
     }
     if (message.type === 'sessionSetting') {
       if (message.scopeKey !== (scopeKey || null)) return;
+      if (message.action === 'checkPacks' && scope) {
+        const auth = await requireAuth();
+        packCache.clear();
+        const selected = await currentPack(auth);
+        if (!await isCurrentAuth(auth)) return;
+        if (selected.catalogue.length) await handlers.get('tvijo.choosePack')();
+        else vscode.window.showInformationMessage(sessionCopy(uiLocale()).noCatalogue);
+        await postChatState();
+        return;
+      }
+      if (message.action === 'adoptDraft' && scope) {
+        const auth = await localSessionAuth();
+        ensureIdle();
+        if (typeof message.text !== 'string' || !message.text.trim() || message.text.length > 20000 ||
+            auth.viewScope !== message.scopeKey || auth.kind === 'project') return;
+        if (shared.selection(scope)) await selectShared(scope, null);
+        const target = { ...auth, viewScope: currentViewScope(scope) };
+        await changeSession(target, await sessionGuard(target), 'new');
+        await conversationChanged(target, message.text);
+        await view.webview.postMessage({type:'draftAdopted',scopeKey:currentViewScope(scope)});
+        return;
+      }
+      if (message.action === 'newLocal' && scope) {
+        ensureIdle();
+        const auth = await localSessionAuth();
+        if (auth.kind === 'project' || auth.viewScope !== message.scopeKey) return;
+        await selectShared(scope, null);
+        const localAuth = { ...auth, viewScope: currentViewScope(scope) };
+        await changeSession(localAuth, await sessionGuard(localAuth), 'new');
+        await conversationChanged(localAuth);
+        await view.webview.postMessage({ type:'sessionOpened', scopeKey:currentViewScope(scope) });
+        return;
+      }
+      if (message.action === 'archiveThread' && scope) {
+        const auth = await localSessionAuth(), thread = shared.selection(scope);
+        if (auth.viewScope !== message.scopeKey || !thread?.threadId || auth.kind === 'project') return;
+        const receipt = await client().request('/session-archives/from-thread', { method:'POST', token:auth.access_token,
+          body:{project:thread.projectId, thread:thread.threadId}, timeoutMs:12000 });
+        if (receipt?.saved !== true) throw new Error(sessionCopy(uiLocale()).archiveFailed);
+        if (await isCurrentAuth(auth)) await view.webview.postMessage({type:'sessionChanged',scopeKey,status:sessionCopy(uiLocale()).synced});
+        return;
+      }
+      if (message.action === 'webArchive' && scope) {
+        const url = new URL('/account/session-archive', client().base);
+        const thread = shared.selection(scope);
+        if (thread?.threadId) { url.searchParams.set('project', thread.projectId); url.searchParams.set('thread', thread.threadId); }
+        await vscode.env.openExternal(vscode.Uri.parse(url.href));
+        return;
+      }
+      if (message.action === 'retryArchive' && scope) { retryArchives(await localSessionAuth(), true, message.id); return; }
       const commandId = sessionSettingsCommands[message.action];
       if (Object.hasOwn(sessionSettingsCommands, message.action) && commandId) await handlers.get(commandId)();
       return;
     }
     if (!scope || message.scopeKey !== scopeKey || shared.selection(scope)) return;
-    const auth = await requireAuth();
+    const auth = await localSessionAuth();
     if (auth.viewScope !== message.scopeKey) return;
     const folderScope = localScope(auth.scope);
     const action = message.action;
@@ -3045,14 +3189,33 @@ function activate(context) {
       const guard = await sessionGuard(auth);
       result = await conversations.change(guard.scope, auth.scope, action, { id: message.id, pin: message.pin, sort: message.sort },
         async () => { await guard.check(); ensureIdle(); });
-    } else if (['switch', 'rename', 'delete'].includes(action)) {
-      ensureIdle();
-      if (legacy && action !== 'switch') return;
+    } else if (['switch', 'rename', 'delete', 'duplicate', 'clipboard', 'preview', 'archive', 'unarchive'].includes(action)) {
+      if (!['clipboard', 'preview'].includes(action)) ensureIdle();
+      if (legacy && !['switch', 'preview', 'clipboard', 'duplicate'].includes(action)) return;
       const revision = Number.isSafeInteger(message.revision) ? message.revision : conversations.read(folderScope).revision;
-      const guard = await sessionGuard(auth, revision);
+      const guard = await sessionGuard(auth, ['delete', 'rename', 'archive'].includes(action) ? revision : undefined);
       const row = typeof message.id === 'string' && conversations.rows(folderScope, auth.scope, legacy).find(entry => entry.id === message.id);
-      if (!row) return;
-      let name;
+      if (!row) {
+        await view.webview.postMessage({ type:'sessionChanged', scopeKey, status:copy.missing });
+        return;
+      }
+      let name, upload;
+      if (['clipboard', 'preview', 'archive'].includes(action)) {
+        const body = sessionArchive.snapshot(row, copy.untitled, [auth.access_token]);
+        if (action === 'preview') {
+          await guard.check();
+          await view.webview.postMessage({ type:'sessionPreview', scopeKey, body, id:row.id, archived:!!row.filedAt, legacy });
+          return;
+        }
+        if (action === 'clipboard') {
+          await guard.check();
+          await vscode.env.clipboard.writeText(sessionArchive.transcript(body));
+          await view.webview.postMessage({ type: 'sessionChanged', scopeKey, status: copy.copied });
+          return;
+        }
+        upload = { id: sessionArchive.archiveId(folderScope, row.id, body), body };
+      }
+      if (action === 'duplicate') name = copy.copyOf(row.title || copy.untitled);
       if (action === 'delete') {
         const pick = await vscode.window.showWarningMessage(copy.confirmDelete(row.title || copy.untitled), { modal: true }, copy.remove);
         if (pick !== copy.remove) return;
@@ -3061,14 +3224,15 @@ function activate(context) {
         name = await vscode.window.showInputBox({ title: copy.rename, value: row.title, validateInput: value => value.trim() ? undefined : copy.needName });
         if (!name?.trim()) return;
       }
-      result = await changeSession(auth, guard, action, { id: message.id, legacy, name });
+      result = await changeSession(auth, guard, action, { id: message.id, legacy, name, upload });
+      if (action === 'archive') retryArchives(auth);
     }
     if (result === 'changed') {
       await conversationChanged(auth);
       await view.webview.postMessage({ type: 'sessionOpened', scopeKey: currentViewScope(auth.scope) });
     } else {
-      await view.webview.postMessage({ type: 'sessionChanged', scopeKey, status: result === 'pin-limit' ? copy.pinLimit : '' });
-      if (action === 'delete') await postChatState();
+      await view.webview.postMessage({ type: 'sessionChanged', scopeKey, status: result === 'pin-limit' ? copy.pinLimit : action === 'archive' ? copy.queued : '' });
+      if (['delete', 'archive', 'unarchive'].includes(action)) await postChatState();
     }
   }
 
@@ -3595,16 +3759,22 @@ function activate(context) {
       view.webview.html = chatHtml(view.webview);
       const listener = view.webview.onDidReceiveMessage(async (message) => {
         try {
-          if (['ask', 'attach', 'removeAttachment', 'previewAttachment', 'copy', 'openAnswer', 'new', 'cancel', 'workspace', 'selection', 'path', 'clearAttachments', 'tasks', 'history', 'contextSelect', 'usage', 'workflow', 'setOption', 'quickEdit', 'choosePack', 'copyCode', 'openExternal', 'agentMap'].includes(message?.type) && message.scopeKey !== undefined) {
-            const auth = await requireAuth();
+          if (['ask', 'attach', 'removeAttachment', 'previewAttachment', 'copy', 'openAnswer', 'cancel', 'workspace', 'selection', 'path', 'clearAttachments', 'tasks', 'history', 'contextSelect', 'usage', 'workflow', 'setOption', 'quickEdit', 'choosePack', 'copyCode', 'openExternal', 'agentMap'].includes(message?.type) && message.scopeKey !== undefined) {
+            const auth = await (['copy', 'openAnswer', 'copyCode'].includes(message.type) ? localSessionAuth() : requireAuth());
             if (message.scopeKey !== currentViewScope(auth.scope)) throw new core.ServiceError('account_changed', 'The account changed. This action was not sent.');
           }
-          if (['agentMap','openExternal','copyCode'].includes(message?.type)) {
+          if (['agentMap','openExternal'].includes(message?.type)) {
             const auth = await requireAuth();
             if (message.scopeKey !== currentViewScope(auth.scope)) return;
           }
           if (['sessionList', 'sessionChange', 'sessionSetting'].includes(message?.type)) {
-            await handleSessionMessage(view, message);
+            try { await handleSessionMessage(view, message); }
+            catch (error) {
+              if (message.scopeKey === (identity && currentViewScope(identity.scope))) {
+                await view.webview.postMessage({ type: 'sessionChanged', scopeKey: message.scopeKey, status: localizedMessage(error) });
+              }
+              throw error;
+            }
           } else if (message?.type === 'folderList') {
             try {
               const result = await listFolders(vscode,message.uri);
@@ -3794,6 +3964,8 @@ function activate(context) {
               }
             }
           } else if (message?.type === 'ready') {
+            readySessionView = view;
+            await deliverSessionPanel();
             await refreshStatus({reconcile:true});
             if (pendingRewind && pendingRewind.workspaceKey === rewindWorkspace().key) await view.webview.postMessage(pendingRewind);
             if (pendingDraft) {
@@ -3823,11 +3995,19 @@ function activate(context) {
               await showPrivateDocument('plaintext', preview, auth);
             }
           } else if (message?.type === 'copy' || message?.type === 'openAnswer') {
-            const auth = await requireAuth();
+            const auth = await localSessionAuth();
+            if (message.scopeKey !== undefined && message.scopeKey !== auth.viewScope) return;
             const history = historyFor(auth.scope);
             const item = Number.isInteger(message.index) && history[message.index];
             if (!item || item.role !== 'assistant') return;
-            if (message.type === 'copy') await vscode.env.clipboard.writeText(item.content);
+            if (message.type === 'copy') {
+              await vscode.env.clipboard.writeText(item.content);
+              if (['context_limit','preview_context_limit'].includes(lastError?.code) && await isCurrentAuth(auth)) {
+                lastError = null;
+                await postChatState();
+              }
+              await view.webview.postMessage({ type: 'copyComplete', scopeKey: auth.viewScope, index: message.index });
+            }
             else await showPrivateDocument('markdown', item.display || item.content, auth);
           } else if (message?.type === 'chooseWorkspace') {
             await handlers.get('tvijo.chooseWorkspace')();
@@ -3841,7 +4021,8 @@ function activate(context) {
           } else if (['retryStep', 'new', 'cancel', 'commands', 'workspace', 'selection', 'path', 'help', 'bot', 'workflow', 'credit', 'terminal', 'settings', 'clearAttachments', 'usage', 'connections', 'productGuide', 'tasks', 'history', 'contextSelect', 'contextPreview', 'quickEdit'].includes(message?.type)) {
             if (message.type === 'cancel' && agentRunning) { agentAbort?.abort(); return; }
             const id = { retryStep: 'tvijo.retryStep', new: 'tvijo.newConversation', cancel: 'tvijo.cancelPending', commands: 'tvijo.commands', workspace: 'tvijo.attachFile', selection: 'tvijo.attachSelection', path: 'tvijo.attachPath', help: 'tvijo.help', bot: 'tvijo.botGuide', workflow: 'tvijo.chooseWorkflow', credit: 'tvijo.buyCredit', terminal: 'tvijo.terminal', learn: 'tvijo.learn', feedback: 'tvijo.feedback', settings: 'tvijo.settings', clearAttachments: 'tvijo.clearAttachments', usage: 'tvijo.usage', connections: 'tvijo.connections', productGuide: 'tvijo.productGuide', tasks: 'tvijo.tasks', history: 'tvijo.chooseThread', contextSelect: 'tvijo.contextSelect', contextPreview: 'tvijo.contextPreview', quickEdit: 'tvijo.quickEdit' }[message.type];
-            await handlers.get(id)(); await refreshStatus();
+            if (message.type === 'new') await handlers.get(id)(message.scopeKey);
+            else { await handlers.get(id)(); await refreshStatus(); }
           } else if (message?.type === 'botSetup') {
             await handlers.get('tvijo.configureBot')(); await postChatState();
           } else if (message?.type === 'botSettings') {
