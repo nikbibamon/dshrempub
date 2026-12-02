@@ -1,3 +1,7 @@
+## 0.10.44 — 2026-12-02 UTC (local VSIX candidate)
+
+- Rebuilt the verified 0.10.43 extension from recovered sources and recorded their Git commit for future editor work.
+
 ## 0.10.43 — 2026-11-26 UTC (prepared VSIX preview)
 
 - Open, create, duplicate, and copy local sessions from the Sessions panel. An already verified account can navigate during a service refresh. At offline startup, New opens a local draft that you can move into a personal session after sign-in.
