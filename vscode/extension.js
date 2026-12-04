@@ -1108,8 +1108,25 @@ function activate(context) {
   const historyCommit = commit => commit.ok ? { hash:commit.hash, root:commit.root, workspaceRoot:commit.workspaceRoot, identity:commit.identity, stats:commit.stats } : undefined;
 
   async function saveRunHistory(scope, sessionRun, history) {
-    if (sessionRun) return conversations.saveHistory(sessionRun.scope, sessionRun.id, history);
+    if (sessionRun) {
+      const saved = await conversations.saveHistory(sessionRun.scope, sessionRun.id, history);
+      void autoArchive(sessionRun, history).catch(() => { /* Sync is best effort; the local copy is already saved. */ });
+      return saved;
+    }
     return local.saveHistory(scope, history.slice(-40));
+  }
+
+  // Opt-in (application-scoped setting, off by default): after each saved run the visible
+  // transcript is queued for the signed-in account's session archive. Nothing leaves the
+  // machine unless the person turned `tvijo.sessionArchive.autoSync` on.
+  async function autoArchive(sessionRun, history) {
+    if (vscode.workspace.getConfiguration('tvijo').get('sessionArchive.autoSync', false) !== true) return;
+    const auth = await requireAuth();
+    if (!auth || auth.kind === 'project' || shared.selection(auth.scope) || localScope(auth.scope) !== sessionRun.scope) return;
+    const body = sessionArchive.fit(sessionArchive.snapshot({ title: sessionArchive.titleOf(history), history }, 'Tvijo', [auth.access_token]));
+    if (!body.messages.length) return;
+    await conversations.queueArchive(sessionRun.scope, sessionArchive.stableId(sessionRun.scope, sessionRun.id), body);
+    retryArchives(auth);
   }
 
   async function runHarnessFlow({goal,modelGoal,auth,folder,agentScope,planMode,guard,fullGrant,config}) {
@@ -3097,15 +3114,16 @@ function activate(context) {
       for (const id of ids.slice(0, 16)) {
         if (!await current() || localScope(auth.scope) !== folder) break;
         try {
+          const sent = outbox[id];
           const receipt = await core.createClient({ base: auth.api_base }).request('/session-archives/' + id, {
-            method: 'PUT', token: auth.access_token, body: outbox[id], timeoutMs: 12000
+            method: 'PUT', token: auth.access_token, body: sent, timeoutMs: 12000
           });
           if (receipt?.id !== id || receipt.saved !== true) throw new Error('Missing archive receipt');
-          await conversations.recordArchiveResult(folder, id);
+          await conversations.recordArchiveResult(folder, id, null, sent);
         } catch (error) {
           if (![400, 409, 413].includes(error.status)) throw error;
           const issue = error.status === 413 ? 'archiveTooLarge' : error.serverCode === 'session_archive_quota' ? 'archiveQuota' : 'archiveRefused';
-          await conversations.recordArchiveResult(folder, id, issue);
+          await conversations.recordArchiveResult(folder, id, issue, outbox[id]);
         }
       }
       archiveRetryAt.delete(folder);

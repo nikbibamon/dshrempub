@@ -306,9 +306,22 @@ function createConversations(storage, { now = Date.now, newId = randomUUID } = {
     });
   }
 
-  function recordArchiveResult(scope, key, issue = null) {
+  // Automatic sync: replace the queued body of one session in place (no filing away).
+  function queueArchive(scope, key, body) {
+    return transact(scope, async index => {
+      if (JSON.stringify(index.outbox?.[key]) === JSON.stringify(body)) return;
+      const archiveIssues = { ...index.archiveIssues };
+      delete archiveIssues[key];
+      await write(scope, { ...index, outbox: { ...index.outbox, [key]: body }, archiveIssues });
+    });
+  }
+
+  // `sent` is the body that was uploaded: a newer body queued meanwhile under the same key must
+  // stay queued, or the latest run would never reach the server.
+  function recordArchiveResult(scope, key, issue = null, sent) {
     return transact(scope, async index => {
       if (!Object.hasOwn(index.outbox || {}, key)) return;
+      if (sent !== undefined && JSON.stringify(index.outbox[key]) !== JSON.stringify(sent)) return;
       const archiveIssues = { ...index.archiveIssues };
       if (issue) {
         if (archiveIssues[key] !== issue) await write(scope, { ...index, archiveIssues: { ...archiveIssues, [key]: issue } });
@@ -321,7 +334,7 @@ function createConversations(storage, { now = Date.now, newId = randomUUID } = {
     });
   }
 
-  return { read, rows, page, change, saveHistory, beginRun, finishRun, undoCommit, invalidate, recordArchiveResult,
+  return { read, rows, page, change, saveHistory, beginRun, finishRun, undoCommit, invalidate, recordArchiveResult, queueArchive,
     commitRevoked: (scope, hash) => revoked(read(scope), hash),
     resume: scope => transact(scope, index => {
       if (index.revision) return index;

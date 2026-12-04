@@ -1,7 +1,7 @@
 <!-- changelog-latest:start (generated from CHANGELOG.md by scripts/sync-readme.cjs; edit CHANGELOG.md) -->
-## What's new in 0.10.46 — 2026-12-04 UTC (local VSIX candidate)
+## What's new in 0.10.47 — 2026-12-04 UTC (local VSIX candidate)
 
-- **No more "unresolved request" after Stop.** When you stop the agent, the extension now checks the stopped request with the service right away and again a few seconds later, so the notice clears itself. While it waits, the notice is amber and says it is checking; red stays for real errors.
+- **Optional automatic chat backup.** New setting "Sync chats to my archive" (off by default). When you turn it on, the visible chat of each finished Agent run is copied to your personal archive on the account website, one entry per session that is updated in place. Secrets are hidden before upload, keys and files are never sent, and a failed upload is retried later. Needs the matching gateway update.
 
 Earlier versions: the **Changelog** tab.
 <!-- changelog-latest:end -->
@@ -59,7 +59,7 @@ Choose **Configuration file example** in the help section or run **Tvijo: Open c
 
 # Tvijo DSHREM for VS Code
 
-Version 0.10.46. A project-scoped chat, bounded agent and coding-review client for the
+Version 0.10.47. A project-scoped chat, bounded agent and coding-review client for the
 Tvijo service (dsh.tvijo.com). Every task has a spending ceiling; provider credentials
 stay on the service unless you explicitly connect your own provider (BYOK).
 

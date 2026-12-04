@@ -1,3 +1,7 @@
+## 0.10.47 — 2026-12-04 UTC (local VSIX candidate)
+
+- **Optional automatic chat backup.** New setting "Sync chats to my archive" (off by default). When you turn it on, the visible chat of each finished Agent run is copied to your personal archive on the account website, one entry per session that is updated in place. Secrets are hidden before upload, keys and files are never sent, and a failed upload is retried later. Needs the matching gateway update.
+
 ## 0.10.46 — 2026-12-04 UTC (local VSIX candidate)
 
 - **No more "unresolved request" after Stop.** When you stop the agent, the extension now checks the stopped request with the service right away and again a few seconds later, so the notice clears itself. While it waits, the notice is amber and says it is checking; red stays for real errors.

@@ -87,5 +87,6 @@
   "tvijo.orchestration.reportFormat.enum.3": "Both light and dark reports",
   "tvijo.orchestrationReport.title": "Open private task report",
   "tvijo.orchestration.workerPolicy.enum.3": "Sol + Claude · coordinator, implementer, reviewer",
-  "tvijo.agentReview.claudeEnabled.description": "Allow supplied-evidence Claude subscription reviews after the project account-review grant in the Full access menu, or existing ExtraFullAccess consent. Off by default. Project policy can still pause Claude. No API fallback or recursive delegation."
+  "tvijo.agentReview.claudeEnabled.description": "Allow supplied-evidence Claude subscription reviews after the project account-review grant in the Full access menu, or existing ExtraFullAccess consent. Off by default. Project policy can still pause Claude. No API fallback or recursive delegation.",
+  "tvijo.sessionArchive.autoSync.description": "Off by default. When on, the visible transcript of each local session (your questions and the answers, with secrets removed) is saved to your Tvijo account's session archive at dsh.tvijo.com after every run, so a crash does not lose it. You can read or delete it there. It does not include attachments, project files or tool output. A workspace cannot turn this on."
 }
