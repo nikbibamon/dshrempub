@@ -1,0 +1,14 @@
+{
+  "schema": "tvijo.release-obligation/v1",
+  "version": "0.10.47",
+  "source_commit": "68b486ec327159dc4eca910a368306b1aea55b32",
+  "sha256": "2a32d445921acf036288beb09de8adeb642dcbb7b33616b780fc27e4b2ace9dc",
+  "bytes": 1642627,
+  "tests": "passed",
+  "publication": "verified",
+  "observed_at": "2026-12-04T23:08:14.789533+00:00",
+  "workflow_run": "manual:biba2-copilot/followup-20261204",
+  "publication_url": "https://github.com/nikbibamon/dshrempub/releases/tag/tvijo-v0.10.47",
+  "publication_observed_at": "2026-12-04T23:08:38.490462+00:00",
+  "verification": "anonymous download of tvijo-dshrem-0.10.47.vsix returned sha256 2a32d445921acf036288beb09de8adeb642dcbb7b33616b780fc27e4b2ace9dc and 1642627 bytes"
+}
