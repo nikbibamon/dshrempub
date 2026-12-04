@@ -1,6 +1,6 @@
 {
   "schema": "tvijo.extension-release/v1",
-  "as_of": "2026-12-04",
+  "as_of": "2026-10-31",
   "product": {
     "id": "tvijo-dshrem-vscode",
     "name": "Tvijo DSHREM for VS Code",
@@ -9,28 +9,28 @@
       "ru": "Помощь с кодом: выбранный контекст, проверяемые правки и задачи с лимитом."
     }
   },
-  "latest_version": "0.10.47",
+  "latest_version": "0.10.28",
   "channel": "preview",
   "publication": {
     "status": "published",
-    "published_at": "2026-12-04",
+    "published_at": "2026-10-31",
     "note": {
-      "en": "GitHub pre-release published and anonymously verified; the product-domain download redirects to the exact asset. Marketplace upload remains separate.",
-      "ru": "GitHub pre-release опубликован и проверен анонимно; загрузка с домена ведёт на точный asset. Загрузка в Marketplace — отдельный шаг."
+      "en": "GitHub preview is available; anonymous download bytes and SHA256 verified. Marketplace and bundled editors are separate channels.",
+      "ru": "Preview доступен на GitHub; анонимная загрузка и SHA256 проверены. Marketplace и встроенные редакторы — отдельные каналы."
     }
   },
   "package": {
-    "filename": "tvijo-dshrem-0.10.47.vsix",
-    "sha256": "2a32d445921acf036288beb09de8adeb642dcbb7b33616b780fc27e4b2ace9dc",
-    "bytes": 1642627,
+    "filename": "tvijo-dshrem-0.10.28.vsix",
+    "sha256": "b0c983a7ac12d2f47fadc24c570cf406a22f0b548ee015d323f01beb3dee7e70",
+    "bytes": 1283326,
     "editor_requirement": "^1.90.0",
-    "source_commit": "68b486ec327159dc4eca910a368306b1aea55b32",
-    "verified_environment": "Reproducible package_vsix.py build; root npm test 0 failed/1 skipped; release checker tests passed; anonymous GitHub and dsh.tvijo.com downloads returned the same SHA256 and 1642627 bytes. Interactive sign-in and paid model smoke remain unverified."
+    "source_commit": "bd3148bb0eb3789f33d64cad781c1f0b2d95f95f",
+    "verified_environment": "Node22 and24: 1014 extension,12 launcher,10 terminal and17 archive tests passed each (CI41249301539). Exact VSIX passed Linux VS Code native attempt03: step disclosure, panel controls and synthetic project-key Plan callback. Installed files:77 raw matches; package.json semantic match excluding VS Code __metadata. Windows/macOS and live model execution unverified."
   },
   "links": {
-    "download": "https://dsh.tvijo.com/downloads/tvijo-dshrem-0.10.47.vsix",
-    "source": "https://github.com/nikbibamon/dshrempub/tree/tvijo-v0.10.47",
-    "changelog": "https://github.com/nikbibamon/dshrempub/blob/tvijo-v0.10.47/vscode/CHANGELOG.md",
+    "download": "https://dsh.tvijo.com/download#vscode",
+    "source": "https://github.com/nikbibamon/dshrempub/tree/tvijo-v0.10.28",
+    "changelog": "https://github.com/nikbibamon/dshrempub/blob/tvijo-v0.10.28/vscode/CHANGELOG.md",
     "issues": "https://github.com/nikbibamon/dshrempub/issues"
   },
   "features": [
@@ -228,28 +228,6 @@
     }
   ],
   "releases": [
-    {
-      "version": "0.10.47",
-      "date": "2026-12-04",
-      "status": "pre-release",
-      "channel": "preview",
-      "title": {
-        "en": "Optional automatic chat backup",
-        "ru": "Необязательное автосохранение чата"
-      },
-      "changes": [
-        {
-          "en": "New setting \"Sync chats to my archive\" (off by default) copies the visible chat of each finished Agent run to the personal archive, one entry per session updated in place. Secrets are hidden before upload; keys and files are never sent; failed uploads retry later. Requires the matching gateway update.",
-          "ru": "Новая настройка «Синхронизировать чаты в мой архив» (выключена по умолчанию) копирует видимый чат каждого завершённого запуска Agent в личный архив, одна запись на сессию с обновлением на месте. Секреты скрываются до отправки; ключи и файлы не отправляются; неудачная отправка повторяется позже. Нужно соответствующее обновление шлюза."
-        }
-      ],
-      "limitations": [
-        {
-          "en": "Requires gateway 2026-12-04 with session-archive routes. Marketplace/Open VSX publication and paid model tasks are separate.",
-          "ru": "Нужен шлюз от 2026-12-04 с маршрутами архива сессий. Публикация в Marketplace/Open VSX и платные задачи — отдельно."
-        }
-      ]
-    },
     {
       "version": "0.10.28",
       "date": "2026-10-31",
@@ -1190,18 +1168,6 @@
     }
   ],
   "verification": {
-    "date": "2026-12-04",
-    "status": "github-prerelease-verified",
-    "source_commit": "68b486ec327159dc4eca910a368306b1aea55b32",
-    "native_vsix_sha256": "2a32d445921acf036288beb09de8adeb642dcbb7b33616b780fc27e4b2ace9dc",
-    "package_bytes": 1642627,
-    "release_tests": "npm test PASS, 0 failed, 1 skipped; release checker tests PASS; package_vsix.py reproducible",
-    "github_release": "https://github.com/nikbibamon/dshrempub/releases/tag/tvijo-v0.10.47",
-    "domain_download": "https://dsh.tvijo.com/downloads/tvijo-dshrem-0.10.47.vsix",
-    "anonymous_observed_at": "2026-12-04T23:08:52Z",
-    "scope": "Exact GitHub VSIX; anonymous download SHA matched; gateway archive route separately verified. Marketplace/Open VSX and paid model tasks retain separate status."
-  },
-  "previous_verification": {
     "date": "2026-10-31",
     "previous_candidate": {
       "date": "2026-10-31",
