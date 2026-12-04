@@ -212,7 +212,7 @@ test('idle unresolved task exposes an actionable recovery control', () => {
   const view = sidebar();
   view.emit('window:message', { data: { type: 'state', scopeKey: 'tenant-a', messages: [], signedIn: true, busy: false, pending: true, attachments: [] } });
   assert.equal(view.element('cancel').hidden, true);
-  assert.equal(view.element('notice').className, 'visible');
+  assert.equal(view.element('notice').className, 'visible waiting');
   assert.equal(view.element('notice-action').textContent, 'Resolve task');
   view.emit('notice-action:click', {});
   assert.equal(view.outgoing.at(-1).type, 'cancel');

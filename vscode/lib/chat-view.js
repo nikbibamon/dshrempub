@@ -524,11 +524,12 @@ nav{flex-shrink:0}.run-chip{font-size:11px;padding:3px 6px;border:1px solid var(
       { key: 'autoApply', value: true, current: optionState.autoApply, label: t('autoApplyOn'), hint: '' }
     ]);
   }
-  function showNotice(text, action) {
+  function showNotice(text, action, waiting = false) {
     currentNotice = text ? { text, action: action || null } : null;
     noticeText.textContent = text || '';
     noticeActionButton.hidden = !action; noticeActionButton.textContent = action === 'retryStep' ? (locale==='ru'?'Повторить шаг':'Retry step') : action === 'chooseFolder' ? (locale==='ru'?'Выбрать папку':'Choose folder') : action === 'addWorkspaceFolder' ? (locale==='ru'?'Добавить как папку рабочей области':'Add as workspace folder') : action === 'rulesSettings' ? (locale==='ru'?'Проверить правила в ⚙':'Review rules in ⚙') : action === 'account' ? t('signIn') : action === 'context' ? t('contextPreview') : t('resolvePending');
-    notice.className = text ? 'visible' : '';
+    // A request waiting for the service to close is a state, not a failure: amber, not red.
+    notice.className = text ? 'visible' + (waiting ? ' waiting' : '') : '';
     document.getElementById('notice-close').setAttribute('aria-label', t('dismiss'));
   }
   function drawQuote(q) {
@@ -1268,7 +1269,7 @@ nav{flex-shrink:0}.run-chip{font-size:11px;padding:3px 6px;border:1px solid var(
         if (data.agentMap) { mapModel = data.agentMap; if (mapOpen) drawMap(); }
       renderContext(data.context);
       if (data.error) showNotice(data.error.text, data.error.action);
-      else if (data.pending) showNotice(t('pendingNotice'), 'cancel');
+      else if (data.pending) showNotice(t('pendingNotice'), 'cancel', true);
       else showNotice('');
       workspaceAvailable = data.workspaceSelected !== false;
       activeWorkspaceLabel = data.workspaceSelected === false ? '' : data.projectLabel || '';

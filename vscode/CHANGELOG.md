@@ -1,3 +1,7 @@
+## 0.10.46 — 2026-12-04 UTC (local VSIX candidate)
+
+- **No more "unresolved request" after Stop.** When you stop the agent, the extension now checks the stopped request with the service right away and again a few seconds later, so the notice clears itself. While it waits, the notice is amber and says it is checking; red stays for real errors.
+
 ## 0.10.45 — 2026-12-04 UTC (local VSIX candidate)
 
 - **A failed step no longer loses the conversation.** In 0.10.44 a step that the model could not answer ended the run with "agentSpent is not defined", and the session opened empty. The run now ends with a retry offer, and the question, the step log and the receipt are saved.

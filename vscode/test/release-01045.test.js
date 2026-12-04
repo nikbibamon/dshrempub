@@ -124,3 +124,15 @@ test('0.10.45 the webview receives highlightCode and passes it to both renderers
   assert.match(source, /const highlightCode = \$\{highlightCode\.toString\(\)\};/);
   assert.equal((source.match(/highlight:highlightCode/g) || []).length, 3);
 });
+
+test('0.10.46 Stop does not leave an unresolved-request notice waiting for the 30 s poll', () => {
+  const host = fs.readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8');
+  assert.match(host, /function settlePendingSoon\(\)[\s\S]{0,400}\[2000, 7000, 20000\]/);
+  assert.match(host, /if \(local\.pending\(auth\.scope\)\) settlePendingSoon\(\)/);
+  const view = fs.readFileSync(path.join(__dirname, '..', 'lib', 'chat-view.js'), 'utf8');
+  assert.match(view, /'visible' \+ \(waiting \? ' waiting' : ''\)/
+  );assert.match(view, /showNotice\(t\('pendingNotice'\), 'cancel', true\)/);
+  const theme = fs.readFileSync(path.join(__dirname, '..', 'lib', 'product-theme.js'), 'utf8');
+  assert.match(theme, /#notice\.waiting\{border-color:var\(--warn/);
+  assert.doesNotMatch(theme, /Check it on the server before another question/);
+});

@@ -866,6 +866,16 @@ function activate(context) {
     return !authDisposed && !savedAuthProblem(current) && sameCredential(current, auth) && selectedAuthKey() === current.secretKey && identity?.scope === auth.scope && sameCredential(identity?.credential, auth) && (auth.authEpoch === undefined || auth.authEpoch === authAttempt) && (!auth.viewScope || currentViewScope(auth.scope) === auth.viewScope);
   }
 
+  let settleTimers = [];
+  function settlePendingSoon() {
+    for (const timer of settleTimers) clearTimeout(timer);
+    settleTimers = [2000, 7000, 20000].map(ms => {
+      const timer = setTimeout(() => { if (!busy && !authDisposed) void refreshStatus({reconcile:true, background:true}).catch(() => {}); }, ms);
+      timer.unref?.();
+      return timer;
+    });
+  }
+
   async function refreshStatus({reconcile = false, background = false} = {}) {
     const attempt = authAttempt;
     const expected = await readAuth();
@@ -1645,6 +1655,9 @@ function activate(context) {
       agentAbort = null; agentRunning = false; busy = false;
       await postActivity('done', '');
       await postChatState();
+      // Stop leaves the request open until the service closes it; check soon instead of at the
+      // next 30 s poll, so the "unresolved request" notice clears itself.
+      try { if (local.pending(auth.scope)) settlePendingSoon(); } catch { /* The poll still reconciles. */ }
     }
   }
 
