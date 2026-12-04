@@ -3,7 +3,7 @@
 const { randomBytes } = require('node:crypto');
 const { PALETTE_CSS } = require('./theme-palette');
 const { THEME_CSS, COPY } = require('./product-theme');
-const { renderMarkdown, safeExternalUrl } = require('./markdown');
+const { renderMarkdown, safeExternalUrl, highlightCode } = require('./markdown');
 const { renderAgentMap, buildAgentMap } = require('./agent-map');
 const { CHAT_CSS } = require('./chat-presentation');
 const { renderTrace, TRACE_CSS } = require('./agent-trace');
@@ -59,6 +59,7 @@ nav{flex-shrink:0}.run-chip{font-size:11px;padding:3px 6px;border:1px solid var(
   Object.assign(COPY.ru,{modeExtra:'ExtraFullAccess',modeExtraHint:'Shell хоста и ревью через аккаунты. Нужны подтверждение и обычный пользователь ОС.',modeExtraRoot:'Нужен обычный пользователь ОС хоста расширения.',modeFullShort:'Правки и команды проекта по явному разрешению.',backSettings:'К настройкам',backConversation:'Вернуться к диалогу',modeFull:'Полный доступ',modeFullHint:${JSON.stringify(FULL_ACCESS_LIMITS.ru)},agentSavedHelp:'Правки агента сохраняются до проверок на диске. Пользовательские несохранённые буферы защищены.',fullAccessWarning:'Полный доступ включён',fullAccessRevert:'Отменить'});
   const safeExternalUrl = ${safeExternalUrl.toString()};
   const renderMarkdown = ${renderMarkdown.toString()};
+  const highlightCode = ${highlightCode.toString()};
   const renderTrace = ${renderTrace.toString()};
   const helpPlacement = ${helpPlacement.toString()};
   const renderAgentMap = ${renderAgentMap.toString()};
@@ -664,7 +665,7 @@ nav{flex-shrink:0}.run-chip{font-size:11px;padding:3px 6px;border:1px solid var(
     const body = document.createElement('div'); body.className = 'run-trace-body';
     const waiting = liveRun.done ? '' : liveRun.waiting ? c.waiting + '…' : '';
     const key = row => row.kind === 'reasoning' ? row.step + '|reasoning' : row.step + '|' + row.title + '|' + row.target;
-    renderTrace(document, body, liveRun.rows, {waiting, reasoning:c.reasoning}, {live:!liveRun.done, expanded, locale:liveRun.locale,
+    renderTrace(document, body, liveRun.rows, {waiting, reasoning:c.reasoning}, {live:!liveRun.done, expanded, locale:liveRun.locale, highlight:highlightCode,
       isOpen:row => liveRun.open.has(key(row)) ? true : liveRun.closed.has(key(row)) ? false : null,
       onToggle:(row, open) => { if (open) { liveRun.open.add(key(row)); liveRun.closed.delete(key(row)); } else { liveRun.open.delete(key(row)); liveRun.closed.add(key(row)); } }});
     block.append(role, body); return block;
@@ -726,7 +727,8 @@ nav{flex-shrink:0}.run-chip{font-size:11px;padding:3px 6px;border:1px solid var(
     }
     if (event.type === 'result') {
       const result = event.result || {};
-      const kind = result.ok === false ? 'bad' : 'ok';
+      // Tool-level failures are read and worked around by the agent: a warning, not a run error.
+      const kind = result.ok === false ? 'warn' : 'ok';
       const detail = result.refused ? t('agentRefused') : result.error ? result.error : result.exitCode !== undefined ? 'exit ' + result.exitCode + (result.timedOut ? ' · timeout' : '') : (result.path || (result.entries ? result.entries.slice(0, 6).join(', ') : ''));
       agentLine(result.ok === false ? (result.refused ? t('agentRefused') : t('agentError')) : t('agentOk'), detail, kind, agentSteps.get(event.step) || currentAgentStep || agentLog);
       return;
@@ -1020,10 +1022,10 @@ nav{flex-shrink:0}.run-chip{font-size:11px;padding:3px 6px;border:1px solid var(
         const plural = n => locale !== 'ru' ? (n === 1 ? 'step' : 'steps') : n % 10 === 1 && n % 100 !== 11 ? 'шаг' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'шага' : 'шагов';
         const summary = document.createElement('summary'); summary.textContent = c.trace + ' · ' + steps + ' ' + plural(steps);
         const body = document.createElement('div'); body.className = 'run-trace-body';
-        renderTrace(document, body, item.trace, {reasoning:c.reasoning}, {live:false, locale});
+        renderTrace(document, body, item.trace, {reasoning:c.reasoning}, {live:false, locale, highlight:highlightCode});
         traceNode.append(summary, body);
       }
-      if (item.role === 'assistant') renderMarkdown(document, content, item.content, { post, copyLabel:t('copy'), plainLabel:locale === 'ru' ? 'текст' : 'text', truncatedLabel:locale === 'ru' ? 'Ответ сокращён; полный текст доступен в редакторе.' : 'Answer truncated; full text is available in the editor.' });
+      if (item.role === 'assistant') renderMarkdown(document, content, item.content, { post, highlight:highlightCode, copyLabel:t('copy'), plainLabel:locale === 'ru' ? 'текст' : 'text', truncatedLabel:locale === 'ru' ? 'Ответ сокращён; полный текст доступен в редакторе.' : 'Answer truncated; full text is available in the editor.' });
       else content.textContent = item.content || '';
       block.append(role, ...(traceNode ? [traceNode] : []), content); messages.append(block);
       if (item.role === 'assistant' && typeof item.receipt === 'string' && item.receipt) {

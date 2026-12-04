@@ -1218,6 +1218,10 @@ function activate(context) {
     const taskReceipt = createTaskReceipt({id:localAgentRunId,projectScope:recoveryKey,projectId:shared.selection(auth.scope)?.projectId || null,folder:folder.uri.fsPath,mode:planMode ? 'plan' : fullGrant?.extra ? 'extra' : fullGrant ? 'full' : 'agent',startedAt});
     let sessionRun, sessionOutcome = 'failed', sessionCommit;
     beginMap(auth, goal.trim(), localAgentRunId);
+    // Declared outside try: the catch block reads it to offer a bounded retry.
+    // Inside try it was out of scope there, and every retryable failure became
+    // "agentSpent is not defined", which also skipped saving the conversation.
+    let agentSpent = 0;
     try {
       sessionRun = await beginConversationRun(auth, goal, localAgentRunId, startedAt);
       runJournals.begin(recoveryKey, {id:localAgentRunId, kind:planMode ? 'plan' : 'agent', prompt:goal.trim(), historyScope:agentScope});
@@ -1259,7 +1263,7 @@ function activate(context) {
       }
       await postAgentEvent(auth, { type: 'start', goal: goal.trim(), planMode, maxSteps, budgetUsd, locale: runLocale });
       await guard();
-      let agentSpent = 0;
+      agentSpent = 0;
       let firstAgentAnswer = null;
       const exchanges = [];
       const writeVersions = new Map();
@@ -1505,7 +1509,7 @@ function activate(context) {
           }
           core.validateMessages(stepMessages);
           let finalIdempotencyKey;
-          const answer=await require('./lib/step-retry').askWithRetry({step,signal,
+          const answer=await require('./lib/step-retry').askWithRetry({step,signal,maxAttempts:4,retryDelayMs:n=>[2000,5000,10000][n-1]||10000,
             lookup:taskId=>api.failedReceipt(auth.access_token,taskId),
             beforeRetry:async()=>{await guard();const fresh=auth.kind==='project'?accountSnapshot:await api.account(auth.access_token);await guard();if(auth.kind!=='project'&&fresh.tenant_id!==auth.tenant_id)throw new core.ServiceError('account_changed','The account changed.');accountSnapshot=fresh;if(taskBudget.remaining(agentSpent)<=0)throw Object.assign(Error('Agent budget exhausted'),{code:'agent_budget'});},
             onAttempt:async attempt=>{taskReceipt.attempt(attempt);runJournals.append(recoveryKey,localAgentRunId,{type:'step_attempt',...attempt});if(attempt.spent_usd!==null)agentSpent+=attempt.spent_usd;},
@@ -1605,7 +1609,8 @@ function activate(context) {
       await postChatState(lastAgentOutcome.text);
       return {outcome,receiptId:localAgentRunId};
     } catch (error) {
-      if(error.retryAllowed===true&&taskBudget.remaining(agentSpent)>0)retryAgentStep={goal,planMode,budgetLimit:taskBudget.remaining(agentSpent),retryOf:error.taskId,scope:auth.viewScope,workspaceEpoch};
+      // A fault while offering a retry must not cost the user the transcript saved below.
+      try {if(error.retryAllowed===true&&taskBudget.remaining(agentSpent)>0)retryAgentStep={goal,planMode,budgetLimit:taskBudget.remaining(agentSpent),retryOf:error.taskId,scope:auth.viewScope,workspaceEpoch};} catch (retryError) { report(retryError); }
       if(taskEffectsText())error.tvijoAgentEffects=taskEffectsText();
       const receipt=taskReceipt.finish({error,cancelled:abort.signal.aborted});
       sessionOutcome = receipt.execution.outcome;

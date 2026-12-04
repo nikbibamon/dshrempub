@@ -116,7 +116,9 @@ function eventRow(event = {}, locale = 'en') {
   if (Number.isFinite(event.modelMs) && event.modelMs >= 0) row.ms = Math.round(event.modelMs);
   if (event.type === 'result') {
     const view = resultView(action, event.result || {}, locale);
-    row.status = view.ok ? 'ok' : 'bad'; row.result = view.text; row.output = view.output;
+    // A failed tool step is something the agent reads and works around (exit 2 from ls, a refused
+    // path), not a failure of the run: shown as a warning, not in the red reserved for run errors.
+    row.status = view.ok ? 'ok' : 'warn'; row.result = view.text; row.output = view.output;
   } else row.status = 'running';
   return row;
 }
@@ -170,7 +172,7 @@ function shrinkJson(value, maxBytes) {
 
 // Rendered inside the webview by source text (like renderMarkdown), so it uses
 // only createElement/append/textContent/className/setAttribute.
-function renderTrace(document, container, rows, labels = {}, {live = false, isOpen = null, onToggle = null, expanded = false, locale = 'en'} = {}) {
+function renderTrace(document, container, rows, labels = {}, {live = false, isOpen = null, onToggle = null, expanded = false, locale = 'en', highlight = null} = {}) {
   // The webview receives this function as source text: helpers must stay inside it.
   const seconds = ms => ms >= 1000 ? (Math.round(ms / 100) / 10).toFixed(ms >= 10000 ? 0 : 1) + (locale === 'ru' ? ' с' : 's') : '';
   const list = Array.isArray(rows) ? rows : [];
@@ -200,11 +202,21 @@ function renderTrace(document, container, rows, labels = {}, {live = false, isOp
       note.textContent = String(row.text || ''); container.append(note); continue;
     }
     const line = document.createElement(row.output ? 'details' : 'div');
-    line.className = 'trace-row ' + (row.status === 'bad' ? 'bad' : row.status === 'running' ? 'running' : row.status === 'stopped' ? 'stopped' : 'ok');
+    // Rows saved by earlier versions carry 'bad' for the same tool-level failures.
+    const warn = row.status === 'warn' || row.status === 'bad';
+    line.className = 'trace-row ' + (warn ? 'warn' : row.status === 'running' ? 'running' : row.status === 'stopped' ? 'stopped' : 'ok');
     const head = document.createElement(row.output ? 'summary' : 'div'); head.className = 'trace-head';
-    const icon = document.createElement('span'); icon.className = 'trace-icon'; icon.textContent = row.status === 'running' && live ? '◌' : row.status === 'bad' ? '✗' : row.status === 'stopped' ? '·' : String(row.icon || '•');
+    const icon = document.createElement('span'); icon.className = 'trace-icon'; icon.textContent = row.status === 'running' && live ? '◌' : warn ? '⚠' : row.status === 'stopped' ? '·' : String(row.icon || '•');
     const title = document.createElement('span'); title.className = 'trace-title'; title.textContent = String(row.title || '');
     const target = document.createElement(row.code ? 'code' : 'span'); target.className = 'trace-target'; target.textContent = String(row.target || '');
+    const tokens = row.code && typeof highlight === 'function' ? highlight('sh', String(row.target || '')) : null;
+    if (Array.isArray(tokens) && tokens.length <= 400) {
+      target.textContent = '';
+      for (const [cls, value] of tokens) {
+        const span = document.createElement('span'); if (cls) span.className = cls; span.textContent = value; target.append(span);
+      }
+      target.title = String(row.target || '');
+    }
     head.append(icon, title, target);
     if (row.result) { const result = document.createElement('span'); result.className = 'trace-result'; result.textContent = '· ' + String(row.result); head.append(result); }
     line.append(head);
@@ -234,6 +246,13 @@ const TRACE_CSS = `
 code.trace-target{font-family:var(--vscode-editor-font-family,monospace);font-size:11px}
 .trace-result{flex:0 0 auto;color:var(--muted);font-size:11px;white-space:nowrap}
 .trace-row.bad .trace-icon,.trace-row.bad .trace-result{color:var(--bad,#f14c4c)}
+.trace-row.warn .trace-icon,.trace-row.warn .trace-result{color:var(--warn,#d9a441)}
+code.trace-target,.md-code code{color:var(--text)}
+body{--tok-cmd:#82aaff;--tok-kw:#c792ea;--tok-str:#a5d6a7;--tok-var:#f78c6c;--tok-op:#89ddff;--tok-flag:#ffcb6b;--tok-num:#f78c6c;--tok-com:#7a8699;--tok-path:#b8c4d6;--tok-prop:#80cbc4}
+body.vscode-light[data-theme="system"],body[data-theme="light"]{--tok-cmd:#1f5fbf;--tok-kw:#8a3fb8;--tok-str:#2f7d32;--tok-var:#b5521b;--tok-op:#0f7f9c;--tok-flag:#946200;--tok-num:#b5521b;--tok-com:#6b7686;--tok-path:#3d4a5c;--tok-prop:#00796b}
+body[data-theme="dark"]{--tok-cmd:#82aaff;--tok-kw:#c792ea;--tok-str:#a5d6a7;--tok-var:#f78c6c;--tok-op:#89ddff;--tok-flag:#ffcb6b;--tok-num:#f78c6c;--tok-com:#7a8699;--tok-path:#b8c4d6;--tok-prop:#80cbc4}
+.tok-cmd{color:var(--tok-cmd);font-weight:600}.tok-kw{color:var(--tok-kw)}.tok-str{color:var(--tok-str)}.tok-var{color:var(--tok-var)}.tok-op{color:var(--tok-op)}
+.tok-flag{color:var(--tok-flag)}.tok-num{color:var(--tok-num)}.tok-com{color:var(--tok-com);font-style:italic}.tok-path{color:var(--tok-path)}.tok-prop{color:var(--tok-prop)}
 .trace-row.running .trace-icon{color:var(--accent)}
 .trace-output{margin:3px 0 6px 22px;padding:6px 8px;max-height:220px;overflow:auto;font-size:11px;background:var(--raised);border:1px solid var(--border);border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere}
 .trace-note{color:var(--muted);font-size:11px;margin:3px 0 3px 22px}

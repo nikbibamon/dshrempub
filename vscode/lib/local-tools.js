@@ -89,6 +89,19 @@ function readTarget(root, value, hostRead = false) {
   return { target: safePath(root, value || '.'), host: false };
 }
 
+// ExtraFullAccess already runs a host shell (`cd /srv/x && …` works), so a cwd outside the
+// project only removed a step the model then spent rediscovering. Credential folders and
+// kernel pseudo-files stay closed as a cwd, like they are for reads.
+function commandCwd(root, value, extra = false) {
+  if (!value) return root;
+  if (extra && isHostPathRequest(value) && !inside(path.resolve(root), path.resolve(expandHome(value)))) {
+    const target = hostReadPath(value);
+    if (!fssync.statSync(target).isDirectory()) throw new Error('Not a directory: ' + value);
+    return target;
+  }
+  return safePath(root, value);
+}
+
 function truncate(text, limit = MAX_OUTPUT) {
   if (typeof text !== 'string') return '';
   return text.length > limit ? text.slice(0, limit) + '\n… [truncated]' : text;
@@ -309,7 +322,7 @@ async function runCommand(root, action, confirm, { signal, onLifecycle = () => {
   const decision = isCommandDecision(action.commandDecision, action.command) && (!action.commandDecision.shell || shell) && (!action.commandDecision.extra || extra) ? action.commandDecision : analyzeCommand(action.command, { shell, extra });
   const command = typeof action.command === 'string' ? action.command : '';
   if (!decision.ok) throw new Error(decision.reason);
-  const cwd = action.cwd ? safePath(root, action.cwd) : root;
+  const cwd = commandCwd(root, action.cwd, extra && decision.extra);
   const executable = path.basename(decision.executable).toLowerCase().replace(/\.exe$/,'');
   const assertRemovalPaths = () => { if (decision.extra && extra) return; if (decision.shell) assertShellPaths(root, cwd, decision); else if (executable === 'rm') {
     // Bound every removal operand, including those before an option terminator.
@@ -327,7 +340,7 @@ async function runCommand(root, action, confirm, { signal, onLifecycle = () => {
   const approved = await confirm(Object.freeze({ command, cwd, signal, decision }));
   if (!approved) return { ok: false, refused: true, command, cwd };
   await guard();
-  safePath(root, action.cwd || '.');
+  commandCwd(root, action.cwd || '.', extra && decision.extra);
   assertRemovalPaths();
   if (signal?.aborted) return { ok:false, cancelled:true, command, cwd, termination:'not_started' };
   const timeout = Math.min(Math.max(Number(action.timeout_ms) || DEFAULT_TIMEOUT, 1000), 180000);

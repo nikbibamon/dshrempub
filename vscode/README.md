@@ -1,7 +1,11 @@
 <!-- changelog-latest:start (generated from CHANGELOG.md by scripts/sync-readme.cjs; edit CHANGELOG.md) -->
-## What's new in 0.10.44 — 2026-12-02 UTC (local VSIX candidate)
+## What's new in 0.10.45 — 2026-12-04 UTC (local VSIX candidate)
 
-- Rebuilt the verified 0.10.43 extension from recovered sources and recorded their Git commit for future editor work.
+- **A failed step no longer loses the conversation.** In 0.10.44 a step that the model could not answer ended the run with "agentSpent is not defined", and the session opened empty. The run now ends with a retry offer, and the question, the step log and the receipt are saved.
+- **More attempts before a step fails.** When the model returns no answer for a step, the agent tries up to four times, with 2, 5 and 10 second pauses. Every attempt and its cost are recorded. Stop ends a pause at once.
+- **ExtraFullAccess runs commands from any host folder.** A command can start in a folder outside the project, for example `/srv/app`. Credential folders and kernel pseudo-files stay closed. Full access keeps commands inside the project.
+- **Tool failures show as warnings.** A command that exits with an error or a refused path shows a yellow ⚠, because the agent reads the result and continues. Red stays for errors that stop the run.
+- **Syntax highlighting.** Commands in the work log and code blocks in answers are highlighted for shell, JavaScript and TypeScript, Python, JSON, Go, Rust and YAML.
 
 Earlier versions: the **Changelog** tab.
 <!-- changelog-latest:end -->
@@ -59,7 +63,7 @@ Choose **Configuration file example** in the help section or run **Tvijo: Open c
 
 # Tvijo DSHREM for VS Code
 
-Version 0.10.44. A project-scoped chat, bounded agent and coding-review client for the
+Version 0.10.45. A project-scoped chat, bounded agent and coding-review client for the
 Tvijo service (dsh.tvijo.com). Every task has a spending ceiling; provider credentials
 stay on the service unless you explicitly connect your own provider (BYOK).
 
