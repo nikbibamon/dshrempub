@@ -52,9 +52,10 @@ test('mergeDraft puts the restored question in front of the typed text and stays
 });
 
 test('titleOf uses the first real question, collapsed and bounded', () => {
-  assert.equal(branch.titleOf([{ role: 'assistant', content: 'hi' }, { role: 'user', content: '  how\n   do I   deploy?  ' }]), 'how do I deploy?');
-  assert.equal(branch.titleOf([{ role: 'user', content: 'x'.repeat(100) }]).length, 60);
-  assert.ok(branch.titleOf([{ role: 'user', content: 'x'.repeat(100) }]).endsWith('…'));
+  assert.equal(branch.titleOf([{ role: 'assistant', content: 'hi' }, { role: 'user', display: '  how\n   do I   deploy?  ' }]), 'how do I deploy?');
+  assert.equal(branch.titleOf([{ role: 'user', display: 'x'.repeat(100) }]).length, 60);
+  assert.ok(branch.titleOf([{ role: 'user', display: 'x'.repeat(100) }]).endsWith('…'));
+  assert.equal(branch.titleOf([{ role: 'user', content: 'raw legacy context' }]), '');
   assert.equal(branch.titleOf([]), '');
   assert.equal(branch.titleOf(undefined), '');
 });

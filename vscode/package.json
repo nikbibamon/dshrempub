@@ -2,7 +2,9 @@
   "name": "tvijo-dshrem",
   "displayName": "Tvijo DSHREM",
   "description": "Managed coding and bounded reviews for shared projects with a per-task spending cap. Provider API credentials remain on the service.",
-  "version": "0.10.28",
+  "version": "0.10.47",
+  "icon": "media/tvijo.png",
+  "keywords": ["tvijo", "coding", "agent", "workspace", "review"],
   "repository": {
     "type": "git",
     "url": "https://github.com/nikbibamon/dshrempub.git",
@@ -23,6 +25,7 @@
     "Other"
   ],
   "main": "./extension.js",
+  "extensionKind": ["workspace"],
   "activationEvents": [],
   "contributes": {
     "viewsContainers": {
@@ -44,6 +47,11 @@
       ]
     },
     "commands": [
+      {
+        "command": "tvijo.organizationSetup",
+        "title": "%tvijo.organizationSetup.title%",
+        "category": "Tvijo"
+      },
       {
         "command": "tvijo.openLearningGuide",
         "title": "Tvijo: Open learning guide"
@@ -86,8 +94,19 @@
       {
         "command": "tvijo.chooseThread",
         "title": "Open shared server thread",
+        "category": "Tvijo"
+      },
+      {
+        "command": "tvijo.showSessions",
+        "title": "%tvijo.showSessions.title%",
         "category": "Tvijo",
         "icon": "$(history)"
+      },
+      {
+        "command": "tvijo.sessionCustomizations",
+        "title": "%tvijo.sessionCustomizations.title%",
+        "category": "Tvijo",
+        "icon": "$(extensions)"
       },
       {
         "command": "tvijo.refreshThread",
@@ -433,14 +452,19 @@
           "group": "navigation@1"
         },
         {
-          "command": "tvijo.chooseThread",
+          "command": "tvijo.showSessions",
           "when": "view == tvijo.chat",
           "group": "navigation@2"
         },
         {
-          "command": "tvijo.openChatSettings",
+          "command": "tvijo.sessionCustomizations",
           "when": "view == tvijo.chat",
           "group": "navigation@3"
+        },
+        {
+          "command": "tvijo.openChatSettings",
+          "when": "view == tvijo.chat",
+          "group": "navigation@4"
         }
       ]
     },
@@ -773,6 +797,33 @@
           "default": false,
           "scope": "machine",
           "markdownDescription": "%tvijo.agentReview.claudeEnabled.description%"
+        },
+        "tvijo.agentDefaultAccess": {
+          "type": "string",
+          "enum": ["ask", "full", "extra"],
+          "enumDescriptions": ["%tvijo.agentDefaultAccess.ask%", "%tvijo.agentDefaultAccess.full%", "%tvijo.agentDefaultAccess.extra%"],
+          "default": "ask",
+          "scope": "machine",
+          "markdownDescription": "%tvijo.agentDefaultAccess.description%"
+        },
+        "tvijo.allowRootExtraAccess": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "markdownDescription": "%tvijo.allowRootExtraAccess.description%"
+        },
+        "tvijo.sessionArchive.autoSync": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "%tvijo.sessionArchive.autoSync.description%"
+        },
+        "tvijo.agentDetails": {
+          "type": "string",
+          "enum": ["expanded", "compact"],
+          "enumDescriptions": ["%tvijo.agentDetails.expanded%", "%tvijo.agentDetails.compact%"],
+          "default": "expanded",
+          "markdownDescription": "%tvijo.agentDetails.description%"
         }
       }
     },

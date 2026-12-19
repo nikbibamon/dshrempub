@@ -28,7 +28,7 @@ function sidebar(initialState = {}, initialHostState = {}) {
   const html = chatHtml({ cspSource: 'vscode-webview:' });
   element('plus-menu').querySelectorAll = selector => selector.includes('[data-action-id]')
     ? ['attach','mention-file','attach-problems','attach-terminal','clear-conversation','rewind-action','export-conversation','switch-model'].map(id=>{const node=element(id);node.dataset={actionId:{attach:'tvijo.attachFile','mention-file':'tvijo.mentionFile','attach-problems':'tvijo.attachProblems','attach-terminal':'tvijo.attachTerminal','clear-conversation':'tvijo.newConversation','rewind-action':'tvijo.rewind','export-conversation':'tvijo.export','switch-model':'tvijo.chooseWorkflow'}[id]};return node;})
-    : selector.includes('[role="menuitem"]') ? ['attach','mention-file','attach-problems','attach-terminal','workspace','selection','path','clear-conversation','rewind-action','export-conversation','switch-model','all-actions'].map(element) : [];
+    : selector.includes('[role="menuitem"]') ? ['attach','mention-file','attach-problems','attach-terminal','workspace','selection','path','clear-conversation','rewind-action','export-conversation','switch-model','plus-sessions','all-actions'].map(element) : [];
   const script = html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)?.[1];
   assert.ok(script, 'webview script exists');
   vm.runInNewContext(script, { document, window, URL, innerHeight:850,innerWidth:720, acquireVsCodeApi: () => ({ postMessage: (message) => outgoing.push(message), getState: () => savedState, setState: (next) => { savedState = next; } }) });

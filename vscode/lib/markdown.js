@@ -11,7 +11,7 @@ function safeExternalUrl(value) {
 
 // Deliberately small Markdown dialect, parsed directly into an allowlisted DOM.
 // No HTML parser, innerHTML, image elements, dynamic attributes or dependencies.
-function renderMarkdown(document, target, input, { post = () => {}, copyLabel = 'Copy', plainLabel = 'text', truncatedLabel = 'Answer truncated' } = {}) {
+function renderMarkdown(document, target, input, { post = () => {}, copyLabel = 'Copy', plainLabel = 'text', truncatedLabel = 'Answer truncated', highlight = null } = {}) {
   const MAX = 120000, MAX_NODES = 8000;
   let remaining = MAX_NODES;
   const source = typeof input === 'string' ? input : '';
@@ -70,6 +70,16 @@ function renderMarkdown(document, target, input, { post = () => {}, copyLabel = 
         if (![wrap, bar, label, copy, pre, code].every(Boolean)) break;
         wrap.className = 'md-code'; bar.className = 'md-code-bar'; copy.type = 'button';
         copy.addEventListener('click', () => post({ type: 'copyCode', text: content.join('\n') }));
+        // Colour only when the token spans fit the node budget; otherwise the plain text stays.
+        const tokens = typeof highlight === 'function' && /^[\w#+.-]{1,32}$/.test(fence[2]) ? highlight(fence[2], content.join('\n')) : null;
+        if (Array.isArray(tokens) && tokens.length < remaining / 2) {
+          code.textContent = '';
+          for (const [cls, value] of tokens) {
+            const span = node('span', value); if (!span) break;
+            if (cls) span.className = cls;
+            code.append(span);
+          }
+        }
         bar.append(label, copy); pre.append(code); wrap.append(bar, pre); parent.append(wrap);
       } else if (heading) { const el = node('h' + heading[1].length); if (el) { inline(el, heading[2]); parent.append(el); } i++; }
       else if (/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) { const el = node('hr'); if (el) parent.append(el); i++; }
@@ -111,4 +121,71 @@ function renderMarkdown(document, target, input, { post = () => {}, copyLabel = 
   }
 }
 
-module.exports = { renderMarkdown, safeExternalUrl };
+// Small syntax highlighter for code blocks and agent commands. Returns [[className|null, text], …]
+// whose texts join back to the input exactly, or null when the language is unknown or the input
+// is too large. Shared with the webview by source text: everything it needs stays inside it.
+function highlightCode(lang, text) {
+  if (typeof text !== 'string' || !text || text.length > 20000) return null;
+  const name = String(lang || '').toLowerCase();
+  const family = /^(?:sh|bash|zsh|shell|console|terminal|shellscript)$/.test(name) ? 'sh'
+    : /^(?:js|javascript|mjs|cjs|jsx|ts|typescript|tsx|json|jsonc|go|golang|rust|rs|c|h|cpp|c\+\+|java|kotlin|kt|swift|css|scss|php)$/.test(name) ? 'c'
+    : /^(?:py|python|yaml|yml|toml|ini|rb|ruby|dockerfile|make|makefile)$/.test(name) ? 'py' : null;
+  if (!family) return null;
+  const words = list => new Set(list.split(' '));
+  const KW = {
+    sh: words('if then else elif fi for while until do done case esac in function select time return export local readonly unset'),
+    c: words('const let var function return if else for while do switch case break continue new class extends import from export default async await try catch finally throw typeof instanceof in of this super yield delete void static public private protected interface type enum implements package func go defer chan map struct range select fn impl pub use mod match mut loop where trait self Self crate'),
+    py: words('def return if elif else for while in not and or is import from as class try except finally raise with lambda yield pass break continue global nonlocal async await assert del print'),
+  }[family];
+  const LIT = words('true false null undefined None True False nil NaN Infinity');
+  const patterns = {
+    sh: /(#[^\n]*)|("(?:\\[\s\S]|[^"\\])*"|'[^']*')|(\$\{[^}\n]{0,200}\}|\$\([^()\n]{0,200}\)|\$[A-Za-z_]\w*|\$[0-9@#?*$!-])|(&&|\|\||[0-9]?>&[0-9]|[0-9]?>>?|<|[|;&()])|(\s+)|([^\s'"|;&<>()$#]+|[$#])/g,
+    c: /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`)|(\b0x[\da-f]+\b|\b\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?\b)|([A-Za-z_$][\w$]*)|(\s+|[^\sA-Za-z_$"'`/\d]+|\/)/gi,
+    py: /(#[^\n]*)|("""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*')|(\b\d[\d_]*(?:\.\d+)?\b)|([A-Za-z_]\w*)|(\s+|[^\sA-Za-z_"'#\d]+)/g,
+  };
+  const re = patterns[family];
+  const out = [];
+  const push = (cls, value) => {
+    if (!value) return;
+    const last = out[out.length - 1];
+    if (last && last[0] === cls) last[1] += value; else out.push([cls, value]);
+  };
+  const SH_PREFIX = /^(?:sudo|nice|ionice|timeout|time|xargs|exec|env|nohup|setsid|command|builtin|!)$/;
+  let cursor = 0, match, commandPosition = true;
+  re.lastIndex = 0;
+  while ((match = re.exec(text)) !== null) {
+    if (match[0] === '') { re.lastIndex++; continue; }
+    if (match.index > cursor) push(null, text.slice(cursor, match.index));
+    cursor = re.lastIndex;
+    const value = match[0];
+    if (family === 'sh') {
+      const before = match.index ? text[match.index - 1] : '\n';
+      if (match[1]) push(/\s/.test(before) ? 'tok-com' : null, value);
+      else if (match[2]) { push('tok-str', value); commandPosition = false; }
+      else if (match[3]) { push('tok-var', value); commandPosition = false; }
+      else if (match[4]) { push('tok-op', value); commandPosition = /^(?:&&|\|\||[|;&(])$/.test(value); }
+      else if (match[5]) push(null, value);
+      else if (KW.has(value) && (commandPosition || value === 'in')) { push('tok-kw', value); commandPosition = !/^(?:in|for|case|function|select)$/.test(value); }
+      else if (commandPosition && /^[A-Za-z_]\w*=/.test(value)) push('tok-var', value);
+      else if (commandPosition) { push('tok-cmd', value); commandPosition = SH_PREFIX.test(value); }
+      else if (/^-/.test(value)) push('tok-flag', value);
+      else if (/^\d+$/.test(value)) push('tok-num', value);
+      else if (value.includes('/')) push('tok-path', value);
+      else push(null, value);
+      continue;
+    }
+    if (match[1]) push('tok-com', value);
+    else if (match[2]) push(family === 'c' && /^\s*:/.test(text.slice(cursor, cursor + 8)) ? 'tok-prop' : 'tok-str', value);
+    else if (match[3]) push('tok-num', value);
+    else if (match[4]) {
+      if (KW.has(value)) push('tok-kw', value);
+      else if (LIT.has(value)) push('tok-num', value);
+      else if (/^\s*\(/.test(text.slice(cursor, cursor + 4))) push('tok-cmd', value);
+      else push(null, value);
+    } else push(null, value);
+  }
+  if (cursor < text.length) push(null, text.slice(cursor));
+  return out;
+}
+
+module.exports = { renderMarkdown, safeExternalUrl, highlightCode };

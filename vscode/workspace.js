@@ -91,7 +91,7 @@ function workspaceClient(api, token) {
     projects: () => request('/projects'),
     threads: projectId => request(threadPath(projectId)),
     thread: (projectId, threadId) => request(threadPath(projectId, threadId)),
-    createThread: (projectId, title) => request(threadPath(projectId), { method: 'POST', body: { title, idempotency_key: randomUUID() } }),
+    createThread: (projectId, title, idempotencyKey = randomUUID()) => request(threadPath(projectId), { method: 'POST', timeoutMs: 8000, body: { title, idempotency_key: idempotencyKey } }),
     async ask({ messages, idempotencyKey, title, model, mode, method, projectId, threadId, maxUsd, signal, onGrant }) {
       core.validateMessages(messages);
       let grant;

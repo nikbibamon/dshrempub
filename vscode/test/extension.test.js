@@ -20,6 +20,7 @@ function memory(initial = {}) {
 function host(options = {}) {
   const optionsHost = options;
   const base = 'http://localhost:18106/api/dshrem/v1';
+  let serviceBase = base;
   const commands = new Map();
   const executed = [];
   const posts = [];
@@ -59,7 +60,7 @@ function host(options = {}) {
   function fireDiagnostics(uris) { for (const listener of diagnosticsChangeListeners) listener({ uris }); }
   const root = options.root || path.resolve(__dirname, '../..');
   const storage = options.storage || require('node:fs').mkdtempSync(path.join(process.env.TVIJO_TEST_ARTIFACTS || require('node:os').tmpdir(),'rewind-host-'));
-  const settings = new Map(options.defaultAuto ? [] : [['agentAutoApply',false],['agentAutoRun',false]]);
+  const settings = options.settings || new Map(options.defaultAuto ? [] : [['agentAutoApply',false],['agentAutoRun',false]]);
   const status = { show() {} };
   class Uri { constructor(fsPath) { this.fsPath = fsPath; this.scheme = 'file'; } static file(value) { return new Uri(value); } static parse(value) { return new Uri(value); } static joinPath(base, ...parts) { return new Uri(path.join(base.fsPath, ...parts)); } }
   class Position { constructor(line, character) { this.line = line; this.character = character; } }
@@ -72,6 +73,7 @@ function host(options = {}) {
     deleteFile(uri) { this.operations.push({kind:'delete',uri}); }
   }
   const context = {
+    extensionPath: options.extensionPath,
     subscriptions: [], globalStorageUri: Uri.file(storage), globalState: options.globalState || memory(), workspaceState: options.workspaceState || memory(),
     secrets: options.secrets || memory({ 'tvijo.auth': JSON.stringify({ access_token: 'test-token', api_base: base }) })
   };
@@ -81,7 +83,7 @@ function host(options = {}) {
     commands: { registerCommand: (id, fn) => { commands.set(id, fn); return disposable; }, executeCommand: async (id, ...args) => { executed.push({ id, args }); return commands.get(id)?.(...args); } },
     workspace: {
       isTrusted:options.workspaceTrusted !== false,
-      getConfiguration: () => ({ get: (key, fallback) => key === 'apiBase' ? base : (settings.has(key) ? settings.get(key) : fallback), inspect: key => ({ globalValue: settings.get(key) }), update: async (key, value) => { if (options.configurationUpdate) return options.configurationUpdate(key, value, settings); settings.set(key, value); } }),
+      getConfiguration: () => ({ get: (key, fallback) => key === 'apiBase' ? serviceBase : (settings.has(key) ? settings.get(key) : fallback), inspect: key => ({ globalValue: settings.get(key) }), update: async (key, value) => { if (options.configurationUpdate) return options.configurationUpdate(key, value, settings); settings.set(key, value); } }),
       onDidChangeConfiguration: fn => { configurationChangeListeners.push(fn); return disposable; },
       onDidChangeWorkspaceFolders: fn => { workspaceChangeListener = fn; return disposable; },
       workspaceFolders: [{ uri: Uri.file(root) }],
@@ -125,12 +127,17 @@ function host(options = {}) {
       if (id === 'vscode') return vscode;
       if (id === './lib/full-access' && options.isPrivileged) {const actual=originalLoad.call(this,id,...args);return {...actual,createFullAccess:params=>actual.createFullAccess({...params,isPrivileged:options.isPrivileged})};}
       if (id === './lib/local-tools' && options.isPrivileged) {const actual=originalLoad.call(this,id,...args);return {...actual,createTools:params=>actual.createTools({...params,isPrivileged:options.isPrivileged})};}
+      if (id === './lib/rules-host' && options.scanOptions) {
+        const actual = originalLoad.call(this, id, ...args);
+        return {...actual, createRulesHost:params => actual.createRulesHost({...params, scanOptions:options.scanOptions})};
+      }
       if (id === './lib/agent-review') return {createAgentReview:options.agentReview || (()=>({status:async()=>({ok:true,agents:{},fixture:true}),review:async()=>{throw Error('Review test must supply a bounded mock; native CLIs are never launched by this fixture.');}}))};
       if (id === './lib/syntax-host' && options.syntaxHost) return {createSyntaxHost:() => options.syntaxHost};
       if (id === './lib/checkpoints' && options.checkpointFailure) {
         const actual = originalLoad.call(this,id,...args);
         return {createCheckpoints:(...params) => ({...actual.createCheckpoints(...params),capture:() => {throw Error('Synthetic checkpoint failure');}})};
       }
+      if (id === './lib/image-analysis') return { MODEL: 'gpt-6.2-sol', analyzeImage: options.analyzeImage || (async () => { throw Error('Image test must supply a bounded mock.'); }) };
       if (id === './lib/attachments' && options.prepareAttachment) return { ...originalLoad.call(this, id, ...args), prepareAttachment: options.prepareAttachment };
       if (id === './lib/telegram-bot' && options.captureBot) return { createBot: adapter => {
         botAdapter = adapter;
@@ -148,9 +155,12 @@ function host(options = {}) {
     await optionsHost.onRequest?.({url,body,method:options.method});
     requests.push({ url, body, method: options.method, token: options.headers.authorization });
     if (blockedRequest && url.endsWith(blockedRequest.path) && options.method === blockedRequest.method) await new Promise(resolve => { releaseRequest = resolve; });
-    if (url.endsWith('/account') && optionsHost.accountReply) { const response=await optionsHost.accountReply(options.headers.authorization); if(response)return response; }
+    if (url.endsWith('/account') && optionsHost.accountReply) { const response=await optionsHost.accountReply(options.headers.authorization, options.signal); if(response)return response; }
     if (url.endsWith('/account')) return Response.json({ tenant_id: options.headers.authorization === 'Bearer account-b' ? 'tenant-b' : 'tenant-a', ...optionsHost.account });
     if (url.endsWith('/data-preferences')) return optionsHost.preferences === 'error' ? Response.json({error:'unavailable'},{status:503}) : Response.json(optionsHost.preferences ?? {preferences:[{purpose:'analytics',state:'denied'}]});
+    if (url.includes('/session-archives/') && options.method === 'PUT') {
+      return optionsHost.archiveReply ? optionsHost.archiveReply(url, body) : Response.json({saved:true, id:url.split('/').pop()});
+    }
     if (url.endsWith('/packs')) return optionsHost.packs ? Response.json(optionsHost.packs) : Response.json({}, { status: 404 });
     if (url.endsWith('/projects') && projectFixtures) return Response.json({ projects: projectFixtures });
     if (url.endsWith('/byok') && projectFixtures) return Response.json({ connections: [] });
@@ -173,6 +183,26 @@ function host(options = {}) {
     webview: { cspSource: 'test:', onDidReceiveMessage: (fn) => { receive = fn; return disposable; }, postMessage: async (message) => { recordPost(message); return true; } },
     onDidDispose: (fn) => { disposal = fn; }
   });
+  function disposeView() {
+    const dispose = disposal;
+    disposal = undefined;
+    dispose?.();
+  }
+  function disposeHost() {
+    for (const item of context.subscriptions.splice(0)) item.dispose?.();
+  }
+  let closed = false;
+  function close() {
+    if (closed) return;
+    closed = true;
+    try {
+      disposeView();
+    } finally {
+      // Stop extension timers before this fixture gives up the global transport.
+      try { disposeHost(); }
+      finally { globalThis.fetch = originalFetch; }
+    }
+  }
   const { tenantState, scopeKey } = require('../lib/tenant-state');
   const accountLocal=tenantState(context);
   const folderScope=scope=>require('node:crypto').createHash('sha256').update(JSON.stringify([scope,require('../lib/active-workspace').identity(require('../lib/active-workspace').createActiveWorkspace({vscode,state:context.workspaceState}).current())])).digest('hex');
@@ -184,12 +214,47 @@ function host(options = {}) {
     blockResponse: (requestPath, method = 'GET') => { blockedRequest = { path: requestPath, method }; }, responseWaiting: () => !!releaseRequest,
     releaseResponse: () => { blockedRequest = null; releaseRequest?.(); },
     block: () => { blockGrant = true; }, unblock: () => release?.(),
-    disposeView: () => disposal(),
-    close: () => { disposal(); globalThis.fetch = originalFetch; } };
+    setApiBase: value => { serviceBase = value; },
+    disposeView, disposeHost, close };
 }
 
 // Deliberately meaningless catalogue: no product pack content belongs in tests.
 const syntheticPacks = { schema: 'tvijo.skill_packs/v1', packs: [{ id: 'engineer', title: { en: 'TEST PACK', ru: 'ТЕСТ ПАКЕТ' }, summary: { en: 'Synthetic summary', ru: 'Тестовое описание' }, model: 'synthetic-model', markers: [], instructions: 'SYNTHETIC_PACK_SENTINEL', checklist: { en: [], ru: [] } }] };
+
+test('Remote SSH shows the running package offline and offers a reload only for its own retired directory', async () => {
+  const root = await fs.mkdtemp(path.join(process.env.TVIJO_TEST_ARTIFACTS || require('node:os').tmpdir(), 'tvijo-remote-status-'));
+  const version = require('../package.json').version;
+  const directory = 'tvijo.tvijo-dshrem-' + version;
+  const marker = path.join(root, '.obsolete');
+  await fs.mkdir(path.join(root, directory));
+  let accept = false;
+  const app = host({ extensionPath: path.join(root, directory),
+    onInfo: (_message, action) => accept ? action : undefined });
+  app.vscode.env.remoteName = 'ssh-remote';
+  const check = async () => {
+    await app.commands.get('tvijo.status')();
+    return JSON.parse(app.docs.at(-1).content);
+  };
+  try {
+    assert.equal((await check()).running_package_marked_obsolete, false);
+    await fs.writeFile(marker, JSON.stringify({ 'tvijo.tvijo-dshrem-0.0.1': true }));
+    assert.equal((await check()).running_package_marked_obsolete, false);
+    await fs.writeFile(marker, '{broken');
+    assert.equal((await check()).running_package_marked_obsolete, null);
+    await fs.writeFile(marker, JSON.stringify({ [directory]: true }));
+    const report = await check(); // This fixture deliberately has no gateway health route.
+    assert.equal(report.running_package_marked_obsolete, true);
+    assert.equal(report.remote_connection, 'ssh-remote');
+    assert.equal(report.runtime_version, version);
+    assert.equal(report.extension_host_platform, process.platform);
+    assert.equal(report.health.status, 'unavailable');
+    assert.ok(app.infos.some(args => args.includes('Reload this window')));
+    assert.ok(!app.executed.some(cmd => cmd.id === 'workbench.action.reloadWindow'));
+    accept = true;
+    await check();
+    assert.equal(app.executed.filter(cmd => cmd.id === 'workbench.action.reloadWindow').length, 1);
+  } finally { app.close(); }
+});
 
 test('Markdown host actions validate URLs, code bounds and exact account scope', async () => {
   const app = host();
@@ -1999,7 +2064,8 @@ test('each agent result is durable before the next dispatch and recovery data ne
   app=host({root,chatSequence:['{"tool":"read_file","path":"evidence.txt"}','{"tool":"finish","answer":"done"}'],onRequest:req=>{
     if (!req.url.endsWith('/chat')) return;
     const run=journalFor(app).list(recoveryKeyFor(app)).runs[0];
-    assert.equal(run.events.at(-1).type,'step');
+    assert.ok(run.events.some(e=>e.type==='step'));
+    assert.equal(run.events.at(-1).type,'step_attempt_started');
     if (++chats===2) {
       assert.equal(run.events.filter(e=>e.type==='result').length,1);
       assert.equal(run.events.find(e=>e.type==='result').result.content,'synthetic tool evidence');
@@ -2493,15 +2559,17 @@ test('pending service receipts display Tvijo Tokens instead of USD without permi
  }finally{app.close();}
 });
 
-test('new conversation clears the composer and cancels an older draft timer without deleting recovery evidence',async()=>{
+test('new conversation opens an empty composer and flushes the previous draft alongside recovery evidence',async()=>{
  const app=host();try{
   await app.receive({type:'ready'});const scope=app.scope('tenant-a'),key=recoveryKeyFor(app),j=journalFor(app);
   j.begin(key,{id:'preserved-old-run',kind:'chat',prompt:'do not delete',historyScope:scope});
   await app.receive({type:'composerDraft',scopeKey:scope,composerScope:key,text:'old draft',mode:'chat'});
   await app.commands.get('tvijo.newConversation')();
-  assert.equal(j.draft(key).text,'');assert.equal(j.get(key,'preserved-old-run').prompt,'do not delete');
-  assert.ok(app.posts.some(p=>p.type==='draft'&&p.text===''));
-  await new Promise(resolve=>setTimeout(resolve,1100));assert.equal(j.draft(key).text,'');
+  const state = app.posts.findLast(post => post.type === 'state');
+  assert.notEqual(state.composerScope, key);
+  assert.equal(state.composerDraft?.text || '', '');
+  assert.equal(j.draft(key).text,'old draft');assert.equal(j.get(key,'preserved-old-run').prompt,'do not delete');
+  await new Promise(resolve=>setTimeout(resolve,1100));assert.equal(j.draft(key).text,'old draft');
  }finally{app.close();}
 });
 
@@ -2512,7 +2580,7 @@ test('preview omits only automatic context when retained conversation consumes t
  try{
   app.settings.set('workspaceContext','on');
   app.vscode.workspace.fs.readFile=async uri=>{if(path.basename(uri.fsPath)==='README.md')return fs.readFile(path.join(root,'README.md'));throw Error('No fixture file');};
-  const prior='п'.repeat(9000);await app.local.saveHistory(app.scope('tenant-a'),[{role:'user',content:prior},{role:'assistant',content:'earlier answer'}]);
+  const prior='п'.repeat(9000);await app.local.saveHistory(app.scope('tenant-a'),[{role:'user',content:prior,display:prior},{role:'assistant',content:'earlier answer'}]);
   await app.receive({type:'ask',question:'what next'});
   assert.deepEqual(app.feedback,[]);
   const sent=app.requests.find(r=>r.method==='POST'&&r.url.endsWith('/chat')).body.messages;
@@ -2572,11 +2640,217 @@ test('verified account identity is sent persistently and expired login never fal
   let state=app.posts.filter(p=>p.type==='state').at(-1);assert.equal(state.authState,'signed_in');assert.equal(state.account.identity.email,'admin@example.test');
   await app.context.secrets.store('tvijo.auth',JSON.stringify({access_token:'test-token',api_base:app.base,expires_at:'2000-01-01T00:00:00Z'}));
   await app.receive({type:'ready'});state=app.posts.filter(p=>p.type==='state').at(-1);
-  assert.equal(state.signedIn,false);assert.equal(state.account,null);assert.equal(state.authState,'error');assert.match(state.authError,/expired/);
+  assert.equal(state.signedIn,false);assert.equal(state.account,null);assert.equal(state.authState,'reauth_required');assert.match(state.authError,/expired/);
   await app.receive({type:'ask',question:'Must not dispatch'});assert.equal(app.requests.filter(r=>r.method==='POST').length,0);
  }finally{app.close();}
 });
 
+
+const savedSession = () => JSON.stringify({
+  access_token:'test-token',
+  api_base:'http://localhost:18106/api/dshrem/v1',
+  expires_at:new Date(Date.now() + 3600000).toISOString()
+});
+const latestAuthState = app => app.posts.filter(item => item.type === 'state').at(-1);
+function assertUnverifiedSession(app, authState) {
+  const state = latestAuthState(app);
+  assert.equal(state.authState,authState);
+  assert.equal(state.signedIn,false);
+  assert.equal(state.account,null);
+  assert.equal(state.scopeKey,null);
+  assert.equal(state.fullAccess.enabled,false);
+  assert.deepEqual(state.messages,[]);
+  assert.deepEqual(state.attachments,[]);
+  return state;
+}
+
+for (const failure of ['503', 'network']) test('saved session reconnect through the sidebar recovers after ' + failure, async () => {
+  const {sidebar} = require('./helpers/sidebar');
+  const saved = savedSession();
+  const secrets = memory({'tvijo.auth':saved});
+  const workspaceState = memory();
+  const firstHost = host({secrets,workspaceState});
+  try {
+    await firstHost.receive({type:'ready'});
+    await firstHost.local.saveHistory(firstHost.scope('tenant-a'),[{role:'user',content:'raw stored context',display:'synthetic private transcript'}]);
+    assert.equal(latestAuthState(firstHost).signedIn,true);
+  } finally { firstHost.disposeHost(); firstHost.close(); }
+
+  let offline = true;
+  const app = host({secrets,workspaceState,accountReply:async () => {
+    if (!offline) return null;
+    if (failure === 'network') throw new Error('synthetic transport failure');
+    return new Response('<html>synthetic private origin error</html>', {status:503});
+  }});
+  try {
+    await app.receive({type:'ready'});
+    const state = assertUnverifiedSession(app,'reconnecting');
+    assert.doesNotMatch(state.authError,/synthetic private origin error|synthetic transport failure|Sign in/i);
+    assert.equal(app.status.command,'tvijo.account');
+    assert.equal(await secrets.get('tvijo.auth'),saved);
+    await app.receive({type:'ask',agent:true,question:'blocked synthetic request'});
+    assertUnverifiedSession(app,'reconnecting');
+    assert.deepEqual(app.requests.filter(r => r.method !== 'GET'),[]);
+    const view = sidebar({},state);
+    assert.equal(view.element('send').disabled,true);
+    assert.equal(view.element('composer-signin').textContent,'Reconnect');
+    view.element('composer-signin').click();
+    offline = false;
+    const requestStart = app.requests.length;
+    await app.receive(view.outgoing.at(-1));
+    const recovered = latestAuthState(app);
+    assert.equal(recovered.authState,'signed_in');
+    assert.equal(recovered.account.tenant_id,'tenant-a');
+    assert.equal(recovered.messages[0].content,'synthetic private transcript');
+    assert.equal(await secrets.get('tvijo.auth'),saved);
+    assert.deepEqual(app.requests.slice(requestStart).filter(r => r.url.endsWith('/account')).map(r => r.token),['Bearer test-token']);
+    assert.deepEqual(app.requests.filter(r => r.method !== 'GET'),[]);
+    assert.deepEqual(app.external,[]);
+  } finally { app.disposeHost(); app.close(); }
+});
+
+test('closing a host fixture stops its timer before another host acquires the mock transport', async t => {
+  t.mock.timers.enable({apis:['setInterval']});
+  const accountReads = app => app.requests.filter(r => r.url.endsWith('/account')).length;
+  const tick = async () => {
+    t.mock.timers.tick(30000);
+    for (let i = 0; i < 16; i++) await new Promise(resolve => setImmediate(resolve));
+  };
+  const retired = host();
+  let active;
+  try {
+    await retired.receive({type:'ready'});
+    retired.disposeView();
+    const beforeViewTick = accountReads(retired);
+    await tick();
+    assert.equal(accountReads(retired),beforeViewTick+1,'closing the view alone keeps the host active');
+    retired.close();
+
+    active = host();
+    await active.receive({type:'ready'});
+    const activeFetch = globalThis.fetch;
+    retired.close();
+    assert.equal(globalThis.fetch,activeFetch,'repeated teardown leaves the successor transport alone');
+    const before = accountReads(active);
+    await tick();
+    assert.equal(accountReads(active),before+1,'only the active host may verify its account');
+  } finally {
+    active?.close();
+    retired.close();
+  }
+});
+
+test('saved session reconnect retries one idle tick per outage and allows a later manual check', async t => {
+  t.mock.timers.enable({apis:['setInterval']});
+  let available = false;
+  const app = host({accountReply:async () => available ? null : Response.json({}, {status:503})});
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  try {
+    await app.receive({type:'ready'});
+    assertUnverifiedSession(app,'reconnecting');
+    const attempts = () => app.requests.filter(r => r.url.endsWith('/account')).length;
+    const initial = attempts();
+    assert.equal(initial,1,'startup and ready share one verification');
+    t.mock.timers.tick(30000);
+    await flush();
+    assert.equal(attempts(),initial+1);
+    assertUnverifiedSession(app,'reconnecting');
+    for (let tick=0;tick<3;tick++) { t.mock.timers.tick(30000); await flush(); }
+    assert.equal(attempts(),initial+1);
+    available = true;
+    await app.receive({type:'reconnectAccount'});
+    assert.equal(attempts(),initial+2);
+    assert.equal(latestAuthState(app).signedIn,true);
+    assert.deepEqual(app.requests.filter(r => r.method !== 'GET'),[]);
+  } finally { app.disposeHost(); app.close(); }
+});
+
+test('saved session reconnect cannot move a verified credential to a different tenant', async () => {
+  let mode = 'verified';
+  const app = host({accountReply:async () => mode === 'offline'
+    ? Response.json({}, {status:503}) : mode === 'changed' ? Response.json({tenant_id:'tenant-b'}) : null});
+  try {
+    await app.receive({type:'ready'});
+    assert.equal(latestAuthState(app).signedIn,true);
+    mode = 'offline';
+    await app.receive({type:'ready'});
+    assertUnverifiedSession(app,'reconnecting');
+    mode = 'changed';
+    await app.receive({type:'reconnectAccount'});
+    assertUnverifiedSession(app,'reauth_required');
+    assert.deepEqual(app.requests.filter(r => r.method !== 'GET'),[]);
+  } finally { app.disposeHost(); app.close(); }
+});
+
+test('saved session reconnect denies 401 and stale Reconnect cannot dispatch sign-in', async () => {
+  const {sidebar} = require('./helpers/sidebar');
+  const app = host({accountReply:async () => Response.json({error:{code:'authentication_required'}}, {status:401})});
+  try {
+    await app.receive({type:'ready'});
+    const denied = assertUnverifiedSession(app,'reauth_required');
+    const view = sidebar({},denied);
+    assert.equal(view.element('composer-signin').textContent,'Sign in');
+    assert.equal(view.element('send').disabled,true);
+    await app.receive({type:'reconnectAccount'});
+    await app.receive({type:'ask',agent:true,question:'blocked synthetic request'});
+    assertUnverifiedSession(app,'reauth_required');
+    assert.deepEqual(app.requests.filter(r => r.method !== 'GET'),[]);
+    view.element('composer-signin').click();
+    await app.receive(view.outgoing.at(-1));
+    assert.deepEqual(app.requests.filter(r => r.method !== 'GET').map(r => r.url.slice(app.base.length)),['/auth/device']);
+    assert.deepEqual(app.external,[]);
+  } finally { app.disposeHost(); app.close(); }
+});
+
+for (const transition of ['base change','sign-out','host disposal']) test('saved session reconnect is fenced by ' + transition, async () => {
+  let capturedSignal, release, waiting;
+  const started = new Promise(resolve => { waiting = resolve; });
+  const saved = savedSession();
+  const project = 'synthetic inactive slot';
+  const secrets = memory({'tvijo.auth':saved,'tvijo.project.auth':project});
+  const app = host({secrets,accountReply:async (_token,signal) => {
+    capturedSignal = signal;
+    waiting();
+    await new Promise(resolve => { release = resolve; });
+    return Response.json({tenant_id:'tenant-a'});
+  }});
+  try {
+    const checking = app.receive({type:'ready'});
+    await started;
+    await new Promise(resolve => setImmediate(resolve));
+    assertUnverifiedSession(app,'checking');
+    assert.equal(app.requests.filter(r => r.url.endsWith('/account')).length,1);
+    if (transition === 'base change') {
+      app.setApiBase('https://different.invalid/api');
+      app.configurationChanged();
+    } else if (transition === 'sign-out') {
+      await app.commands.get('tvijo.signOut')();
+    } else {
+      app.disposeHost();
+    }
+    assert.equal(capturedSignal.aborted,true);
+    const before = app.posts.length;
+    release();
+    await checking;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(app.posts.slice(before).every(p => p.type !== 'state' || p.signedIn === false));
+    if (transition === 'base change') {
+      assertUnverifiedSession(app,'reauth_required');
+      assert.equal(await secrets.get('tvijo.auth'),saved);
+      assert.deepEqual(app.requests.filter(r => r.method !== 'GET'),[]);
+      assert.ok(app.requests.every(r => r.url.startsWith(app.base)));
+    } else if (transition === 'sign-out') {
+      assertUnverifiedSession(app,'signed_out');
+      assert.equal(await secrets.get('tvijo.auth'),undefined);
+      assert.equal(await secrets.get('tvijo.project.auth'),project);
+      const writes = app.requests.filter(r => r.method !== 'GET');
+      assert.deepEqual(writes.map(r => [r.url.slice(app.base.length),r.token]),[['/auth/logout','Bearer test-token']]);
+    } else {
+      assert.equal(app.posts.length,before);
+      assert.equal(await secrets.get('tvijo.auth'),saved);
+    }
+  } finally { release?.(); app.disposeHost(); app.close(); }
+});
 
 test('delayed account A unauthorized response cannot clear newly verified account B',async()=>{
  let delay=false,release,waiting=false;
@@ -2635,9 +2909,10 @@ test('folder-model integration: Cyrillic terminal task drops large automatic con
 test('folder-model integration: 0.10.5 account history stays visible on demand and never enters new-folder requests',async()=>{
  const app=host();
  try{
-  await app.rawLocal.saveHistory(app.scope('tenant-a'),[{role:'user',content:'LEGACY_UNASSIGNED_DOCS_TASK'},{role:'assistant',content:'LEGACY_RESULT'}]);
+  await app.rawLocal.saveHistory(app.scope('tenant-a'),[{role:'user',content:'RAW_UNASSIGNED_CONTEXT',display:'LEGACY_UNASSIGNED_DOCS_TASK'},{role:'assistant',content:'LEGACY_RESULT'}]);
   app.settings.set('workspaceContext','off');await app.receive({type:'ready'});
   await app.commands.get('tvijo.chooseThread')();assert.match(app.shown.at(-1).content,/LEGACY_UNASSIGNED_DOCS_TASK/);assert.match(app.shown.at(-1).content,/folder unassigned/);
+  assert.doesNotMatch(app.shown.at(-1).content,/RAW_UNASSIGNED_CONTEXT/);
   await app.receive({type:'ask',question:'New selected folder task'});assert.doesNotMatch(JSON.stringify(app.requests.filter(r=>r.url.endsWith('/chat'))),/LEGACY_UNASSIGNED_DOCS_TASK/);
   assert.equal(app.rawLocal.history(app.scope('tenant-a')).length,2);
  }finally{app.close();}
@@ -2735,7 +3010,7 @@ async function savedAgentFixture(options={}) {
  }
  const changed=options.content??'agent changed';
  const actions=options.actions??[{tool:'write_file',path:relative,content:changed},{tool:'read_file',path:relative},{tool:'run_command',command:'cat '+relative},{tool:'finish',answer:'Disk verified'}];
- app=host({root,defaultAuto:options.defaultAuto,account:options.account,grantModel:options.grantModel,checkpointFailure:options.checkpointFailure,chatSequence:actions.map(JSON.stringify),onRequest:options.onRequest,
+ app=host({root,defaultAuto:options.defaultAuto,account:options.account,grantModel:options.grantModel,checkpointFailure:options.checkpointFailure,chatSequence:actions.map(JSON.stringify),onRequest:options.onRequest,configurationUpdate:options.configurationUpdate,scanOptions:options.scanOptions,
   onWarning:async(_message,_opts,button)=>{if(options.auto && !options.denyApproval)app.warning(button);},
   documentFor,syntaxHost:{newRun:()=>({}),check:async()=>null,dispose(){},invalidate(){},cancelActive(){}},
   applyEdit:async edit=>{
@@ -3030,12 +3305,56 @@ test('judgefix2 production final answer explicitly reports hook commit withdrawa
 });
 
 test('0.10.16 scan truncation does not pause Full access; the settings note still reports it EN/RU',async()=>{
- const x=await savedAgentFixture({actions:[{tool:'run_command',command:'printf approved && printf chained'},{tool:'finish',status:'done',answer:'Scan limit'}]});
+ const x=await savedAgentFixture({scanOptions:{maxDirectories:1},actions:[{tool:'run_command',command:'printf approved && printf chained'},{tool:'finish',status:'done',answer:'Scan limit'}]});
  try{
-  await Promise.all(Array.from({length:1030},(_,i)=>fs.mkdir(path.join(x.root,'scan-dir-'+i))));const n=x.app.warnings.length;await x.run();assert.equal(x.app.warnings.length,n);assert.equal(x.results()[0].ok,true,JSON.stringify(x.results()));assert.equal(x.results()[0].stdout,'approvedchained');
+  await fs.mkdir(path.join(x.root,'scan-dir'));const n=x.app.warnings.length;await x.run();assert.equal(x.app.warnings.length,n);assert.equal(x.results()[0].ok,true,JSON.stringify(x.results()));assert.equal(x.results()[0].stdout,'approvedchained');
   const state=x.app.posts.filter(p=>p.type==='state').at(-1);assert.equal(state.rulesScanTruncated,true);assert.doesNotMatch(String(state.error?.text||''),/scan truncated/);assert.doesNotMatch(state.messages.at(-1).content,/require confirmation/);
   const {sidebar}=require('./helpers/sidebar');for(const locale of ['en','ru']){const view=sidebar({}, {...state,locale,error:{text:'x',action:'rulesSettings'}});view.element('notice-action').click();assert.equal(view.element('rules-scan-note').hidden,false);assert.match(view.element('rules-scan-note').textContent,/truncated|усечено/);}
  }finally{x.close();}
+});
+
+test('command confirmation can save Full access and resume this truncated Auto run', async () => {
+  const root = await fs.mkdtemp(path.join(process.env.TVIJO_TEST_ARTIFACTS || require('node:os').tmpdir(), 'full-in-run-'));
+  await fs.mkdir(path.join(root, 'scan-dir'));
+  const actions = [
+    {tool:'run_command', command:'printf first'},
+    {tool:'run_command', command:'printf second && printf chained'},
+    {tool:'run_command', command:'git push origin HEAD'},
+    {tool:'run_command', command:'git clean -ffdx'},
+    {tool:'finish', status:'done', answer:'Finished'}
+  ];
+  let app;
+  app = host({
+    root, defaultAuto:true, scanOptions:{maxDirectories:1}, chatSequence:actions.map(JSON.stringify),
+    onWarning:async (message, _opts, run, upgrade) => {
+      if (message.includes('printf first')) {
+        assert.equal(upgrade, 'Full access for this folder…');
+        app.warning(upgrade);
+      } else if (message.startsWith('Enable Full access')) app.warning(run);
+      else {
+        assert.match(message, /git push origin HEAD/);
+        assert.equal(upgrade, undefined);
+        app.warning('Cancel');
+      }
+    }
+  });
+  try {
+    app.settings.set('workspaceContext','off');
+    app.settings.set('agentMaxSteps',actions.length);
+    await app.receive({type:'ready'});
+    await app.receive({type:'ask',question:'Perform the checks',agent:true});
+    const results = app.posts.filter(row => row.type === 'agent' && row.event?.type === 'result').map(row => row.event.result);
+    assert.equal(results[0].stdout, 'first');
+    assert.equal(results[1].stdout, 'secondchained');
+    assert.equal(results[2].refused, true);
+    assert.equal(results[3].ok, false);
+    assert.equal(app.warnings.length, 3);
+    const next = host({root,storage:app.storage,globalState:app.context.globalState,secrets:app.context.secrets});
+    try {
+      await next.receive({type:'ready'});
+      assert.equal(next.posts.filter(row => row.type === 'state').at(-1).fullAccess.enabled, true);
+    } finally { next.close(); }
+  } finally { app.close(); }
 });
 
 async function nativeCommitHost(hook='pre-commit',script){
@@ -3130,6 +3449,340 @@ test('settings panel saves validated values on host and reports failures without
   await panel.receive({type:'guideAction',id:'configExample'});assert.ok(app.docs.some(d=>d.language==='jsonc'&&d.content.includes('tvijo.agentBudgetUsd')));
   assert.equal(app.requests.filter(r=>r.url.endsWith('/tasks')&&r.method==='POST').length,0);
  }finally{app.close();}
+});
+
+function permissionState(app) {
+  return app.posts.findLast(row => row.type === 'state');
+}
+
+async function permissionProject() {
+  const root = await fs.mkdtemp(path.join(process.env.TVIJO_TEST_ARTIFACTS || require('node:os').tmpdir(), 'live-auto-'));
+  await fs.writeFile(path.join(root, 'package.json'), JSON.stringify({scripts:{test:`node -e "console.log('live-auto-fixture')"`}}));
+  return root;
+}
+
+async function pausePermissionRun(app, plan = false) {
+  app.settings.set('workspaceContext','off');
+  await app.receive({type:'ready'});
+  app.blockResponse('/tasks/task-test/chat','POST');
+  const running = app.receive({type:'ask',question:'Verify the project',agent:true,plan});
+  for (let i=0; i<200 && !app.responseWaiting(); i++) await new Promise(resolve => setTimeout(resolve,5));
+  assert.equal(app.responseWaiting(),true);
+  return {running};
+}
+
+function sendActivePreset(app, preset, requestId = preset) {
+  const {scopeKey, activePermissions} = permissionState(app);
+  return app.receive({type:'agentPreset',scopeKey,runId:activePermissions.id,preset,requestId});
+}
+
+const verificationCommand = {tool:'run_command',command:'npm test'};
+const verifiedAnswer = {tool:'finish',status:'done',answer:'Finished'};
+const permissionGrants = app => app.requests.filter(row => row.url.endsWith('/tasks') && row.method === 'POST').length;
+const permissionResults = app => app.posts.filter(row => row.type === 'agent' && row.event?.type === 'result').map(row => row.event.result);
+
+test('live Auto mode renders and runs the next allowlisted command without a fresh grant', async () => {
+  const root = await permissionProject();
+  const app = host({root,chatSequence:[verificationCommand,verifiedAnswer].map(JSON.stringify)});
+  let running;
+  try {
+    ({running} = await pausePermissionRun(app));
+    const {sidebar} = require('./helpers/sidebar');
+    const view = sidebar({},permissionState(app));
+    const modeItem = id => view.element('mode-menu').children.find(row => row.attributes['data-mode'] === id);
+    assert.equal(view.element('mode').textContent,'Manual');
+    assert.equal(view.element('mode').disabled,false);
+    view.element('mode').click();
+    assert.equal(modeItem('auto').disabled,false);
+    assert.equal(modeItem('full').disabled,true);
+    assert.equal(modeItem('plan').disabled,true);
+    const postsBefore = app.posts.length;
+    modeItem('auto').click();
+    await app.receive(view.outgoing.findLast(row => row.type === 'agentPreset'));
+    for (const data of app.posts.slice(postsBefore)) view.emit('window:message',{data});
+    assert.equal(view.element('mode').textContent,'Auto');
+    assert.equal(permissionState(app).fullAccess.enabled,false);
+    assert.equal(permissionState(app).status,'Permissions updated for this run.');
+    assert.equal(permissionGrants(app),1);
+    app.releaseResponse();
+    await running;
+    assert.equal(permissionResults(app)[0].exitCode,0);
+    assert.match(permissionResults(app)[0].stdout,/live-auto-fixture/);
+    assert.equal(app.warnings.length,0);
+    assert.equal(permissionGrants(app),2);
+    const reopened = host({root,settings:app.settings,storage:app.storage,globalState:app.context.globalState,secrets:app.context.secrets});
+    try {
+      await reopened.receive({type:'ready'});
+      assert.equal(permissionState(reopened).options.agentPreset,'auto');
+      assert.equal(permissionState(reopened).activePermissions,null);
+    } finally { reopened.close(); }
+  } finally { app.releaseResponse(); await running; app.close(); }
+});
+
+test('live Auto checkboxes apply and save an eligible edit in the same run', async () => {
+  const x = await savedAgentFixture({auto:true,denyApproval:true,actions:[
+    {tool:'replace_in_file',path:'code.txt',old:'original',new:'new content'}, verifiedAnswer
+  ]});
+  const {app} = x;
+  let running;
+  try {
+    app.settings.set('agentAutoApply',false);
+    app.settings.set('agentAutoRun',false);
+    ({running} = await pausePermissionRun(app));
+    await app.commands.get('tvijo.settings')();
+    for (const key of ['agentAutoApply','agentAutoRun']) {
+      await app.panels[0].receive({type:'saveSetting',key:'tvijo.'+key,value:true,requestId:1});
+      const response = app.posts.findLast(row => row.type === 'settingsSaved' && row.key === 'tvijo.'+key);
+      assert.equal(response.value,true);
+      assert.equal(response.error,undefined);
+    }
+    assert.equal(permissionState(app).status,'Permissions updated for this run.');
+    assert.equal(permissionGrants(app),1);
+    app.releaseResponse();
+    await running;
+    assert.equal(x.results()[0].saved,true);
+    assert.equal(await fs.readFile(x.file,'utf8'),'new content');
+    assert.equal(app.warnings.length,0);
+  } finally { app.releaseResponse(); await running; x.close(); }
+});
+
+test('live Auto can be turned off before the next command', async () => {
+  const root = await permissionProject();
+  const app = host({root,chatSequence:[verificationCommand,verifiedAnswer].map(JSON.stringify)});
+  let running;
+  try {
+    ({running} = await pausePermissionRun(app));
+    await sendActivePreset(app,'auto');
+    await app.commands.get('tvijo.settings')();
+    await app.panels[0].receive({type:'saveSetting',key:'tvijo.agentAutoRun',value:false,requestId:1});
+    assert.equal(permissionState(app).activePermissions.preset,'edit');
+    app.warning('Cancel');
+    app.releaseResponse();
+    await running;
+    assert.equal(permissionResults(app)[0].refused,true);
+    assert.equal(app.warnings.length,1);
+    assert.equal(permissionState(app).options.agentPreset,'edit');
+  } finally { app.releaseResponse(); await running; app.close(); }
+});
+
+for (const {tool, enable, method} of [
+  {tool:'command', enable:false, method:'checkbox'},
+  {tool:'command', enable:true, method:'preset'},
+  {tool:'edit', enable:false, method:'preset'},
+  {tool:'edit', enable:true, method:'checkbox'}
+]) {
+  test(`live Auto waits before ${tool === 'edit' ? 'an edit' : 'a command'} while ${method} ${enable ? 'enablement' : 'revocation'} is pending`, async () => {
+    let began, finish;
+    const started = new Promise(resolve => { began = resolve; });
+    const deferred = new Promise(resolve => { finish = resolve; });
+    const configurationUpdate = async (key,value,settings) => {
+      settings.set(key,value);
+      if (key === 'agentAutoRun' && value === enable) { began(); await deferred; }
+    };
+    const edit = tool === 'edit' ? await savedAgentFixture({auto:true,denyApproval:true,configurationUpdate,actions:[
+      {tool:'replace_in_file',path:'code.txt',old:'original',new:'new content'},verifiedAnswer
+    ]}) : null;
+    const app = edit?.app || host({root:await permissionProject(),configurationUpdate,
+      chatSequence:[verificationCommand,verifiedAnswer].map(JSON.stringify)});
+    let running, updating;
+    try {
+      app.settings.set('agentAutoApply',!!edit || !enable);
+      app.settings.set('agentAutoRun',!enable);
+      ({running} = await pausePermissionRun(app));
+      if (method === 'checkbox') await app.commands.get('tvijo.settings')();
+      const action = () => app.posts.some(row => row.type === 'agent' && row.event?.type === 'action');
+      updating = method === 'checkbox'
+        ? app.panels[0].receive({type:'saveSetting',key:'tvijo.agentAutoRun',value:enable,requestId:1})
+        : sendActivePreset(app,enable ? 'auto' : 'manual');
+      await started;
+      app.warning('Cancel');
+      app.releaseResponse();
+      for (let i=0; i<100 && !action(); i++) await new Promise(resolve => setTimeout(resolve,5));
+      assert.ok(action(),'the released model response delivered an action');
+      await new Promise(resolve => setTimeout(resolve,500));
+      assert.equal(permissionResults(app).length,0,'the action waits for the unresolved permission save');
+      assert.equal(app.warnings.length,0,'the action must not make a decision using the old mode');
+      if (edit) assert.equal(await fs.readFile(edit.file,'utf8'),'original');
+      assert.equal(permissionGrants(app),1);
+      finish();
+      await updating;
+      await running;
+      const [result] = permissionResults(app);
+      assert.equal(result.ok,enable);
+      assert.equal(app.warnings.length,enable ? 0 : 1);
+      if (edit) assert.equal(await fs.readFile(edit.file,'utf8'),enable ? 'new content' : 'original');
+      else if (enable) assert.match(result.stdout,/live-auto-fixture/);
+    } finally {
+      finish(); app.releaseResponse();
+      await Promise.allSettled([running,updating]);
+      app.close();
+    }
+  });
+}
+
+for (const refresh of ['same credential','changed token','changed expiry','401','503']) {
+  test('live Auto settings save during idle account refresh with ' + refresh, async t => {
+    t.mock.timers.enable({apis:['setInterval']});
+    const recorded = savedSession();
+    const secrets = memory({'tvijo.auth':recorded});
+    let beginSave, finishSave;
+    const saving = new Promise(resolve => { beginSave = resolve; });
+    const releaseSave = new Promise(resolve => { finishSave = resolve; });
+    let verifyAgain = false;
+    const app = host({secrets,
+      accountReply:async () => {
+        if (!verifyAgain) return null;
+        if (refresh === '401' || refresh === '503') return Response.json({}, {status:Number(refresh)});
+        return Response.json({tenant_id:'tenant-a', refreshed:true});
+      },
+      configurationUpdate:async (key,value,settings) => {
+        settings.set(key,value);
+        if (key === 'agentAutoRun' && value === true) {
+          beginSave();
+          await releaseSave;
+        }
+      }
+    });
+    let updating;
+    try {
+      await app.receive({type:'ready'});
+      assert.equal(latestAuthState(app).signedIn,true);
+      await app.commands.get('tvijo.settings')();
+      updating = app.panels[0].receive({type:'saveSetting',key:'tvijo.agentAutoRun',value:true,requestId:1});
+      await saving;
+      if (refresh === 'changed token' || refresh === 'changed expiry') {
+        const changed = JSON.parse(recorded);
+        if (refresh === 'changed token') changed.access_token = 'synthetic-rotated-token';
+        else changed.expires_at = '2099-01-01T00:00:00Z';
+        await secrets.store('tvijo.auth',JSON.stringify(changed));
+      }
+      const accountReads = () => app.requests.filter(r => r.url.endsWith('/account')).length;
+      const before = accountReads();
+      verifyAgain = true;
+      t.mock.timers.tick(30000);
+      const expectedState = refresh === '401' ? 'reauth_required' : refresh === '503' ? 'reconnecting' : 'signed_in';
+      const settled = () => {
+        const state = latestAuthState(app);
+        return state.authState === expectedState && (expectedState !== 'signed_in' || state.account?.refreshed === true);
+      };
+      for (let i = 0; i < 100 && !settled(); i++) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(settled(),true,'the idle timer completed account verification before the save resumed');
+      assert.equal(accountReads(),before+1);
+      finishSave();
+      await updating;
+      const result = app.posts.findLast(row => row.type === 'settingsSaved' && row.key === 'tvijo.agentAutoRun');
+      const same = refresh === 'same credential';
+      if (same) assert.equal(result.error,undefined);
+      else assert.match(result.error,/account, folder or task changed/);
+      assert.equal(result.value,same);
+      assert.equal(app.settings.get('agentAutoRun'),same);
+      assert.deepEqual(app.requests.filter(r => r.method !== 'GET'),[]);
+      assert.deepEqual(app.external,[]);
+    } finally {
+      finishSave();
+      await Promise.allSettled([updating]);
+      app.disposeHost();
+      app.close();
+    }
+  });
+}
+
+for (const failure of ['partial save','effective override','account change','workspace change','cancel']) {
+  test('live Auto preserves effective permissions on '+failure, async () => {
+    const root = await permissionProject();
+    let began, finish;
+    const started = new Promise(resolve => { began = resolve; });
+    const deferred = new Promise(resolve => { finish = resolve; });
+    const app = host({root,chatSequence:[verificationCommand,verifiedAnswer].map(JSON.stringify),
+      configurationUpdate:async (key,value,settings) => {
+        settings.set(key,value);
+        if (key !== 'agentAutoRun' || value !== true) return;
+        if (failure === 'partial save') throw Error('Synthetic persistence failure');
+        if (['account change','workspace change','cancel'].includes(failure)) { began(); await deferred; }
+      }});
+    if (failure === 'effective override') {
+      const read = app.vscode.workspace.getConfiguration;
+      app.vscode.workspace.getConfiguration = (...args) => {
+        const config = read(...args);
+        return {...config,get:(key,fallback) => key === 'agentAutoRun' ? false : config.get(key,fallback)};
+      };
+    }
+    let running;
+    try {
+      ({running} = await pausePermissionRun(app));
+      const update = sendActivePreset(app,'auto');
+      if (['account change','workspace change','cancel'].includes(failure)) {
+        await started;
+        if (failure === 'cancel') {
+          app.releaseResponse();
+          for (let i=0; i<100 && !app.posts.some(row => row.type === 'agent' && row.event?.type === 'action'); i++) {
+            await new Promise(resolve => setTimeout(resolve,5));
+          }
+          assert.ok(app.posts.some(row => row.type === 'agent' && row.event?.type === 'action'));
+          await app.receive({type:'cancel'});
+          let deadline;
+          try {
+            const stopped = await Promise.race([running.then(() => true), new Promise(resolve => { deadline = setTimeout(() => resolve(false), 1500); })]);
+            assert.equal(stopped,true,'cancelling the task releases its tool without waiting for VS Code to finish saving');
+          } finally { clearTimeout(deadline); }
+        }
+        if (failure === 'workspace change') app.workspaceChanged();
+        if (failure === 'account change') await app.context.secrets.store('tvijo.auth',JSON.stringify({access_token:'account-b',api_base:app.base}));
+        finish();
+      }
+      await update;
+      assert.equal(app.posts.findLast(row => row.type === 'presetResult').ok,false);
+      assert.equal(app.settings.get('agentAutoRun'),false);
+      assert.equal(app.settings.get('agentAutoApply'),false);
+      assert.equal(permissionGrants(app),1);
+      app.warning('Cancel');
+      app.releaseResponse();
+      await running;
+      assert.ok(permissionResults(app).every(result => result.exitCode === undefined));
+      if (['partial save','effective override'].includes(failure)) assert.equal(permissionResults(app)[0].refused,true);
+    } finally { finish(); app.releaseResponse(); await running; app.close(); }
+  });
+}
+
+test('live Auto keeps an incomplete rules scan, literal parser and hard denials in force', async () => {
+  const root = await permissionProject();
+  await fs.mkdir(path.join(root, 'scan-dir'));
+  const actions = [verificationCommand,{tool:'run_command',command:'printf a && printf b'},
+    {tool:'run_command',command:'sudo true'},verifiedAnswer];
+  const app = host({root,scanOptions:{maxDirectories:1},chatSequence:actions.map(JSON.stringify)});
+  let running;
+  try {
+    ({running} = await pausePermissionRun(app));
+    await sendActivePreset(app,'auto');
+    assert.match(permissionState(app).activePermissions.rulesNote,/16,384 directories or 300,000 entries/);
+    app.warning('Cancel');
+    app.releaseResponse();
+    await running;
+    const [scan, shell, hard] = permissionResults(app);
+    assert.equal(scan.refused,true);
+    assert.match(shell.error,/shell operators/i);
+    assert.equal(hard.ok,false);
+    assert.equal(app.warnings.length,1);
+    assert.match(app.warnings[0][1].detail,/rules scan is incomplete/);
+    assert.equal(permissionState(app).fullAccess.enabled,false);
+  } finally { app.releaseResponse(); await running; app.close(); }
+});
+
+test('Plan checkbox saves apply to the next Agent run and keep the current Plan read-only', async () => {
+  const root = await permissionProject();
+  const app = host({root,chatSequence:[verificationCommand,verifiedAnswer].map(JSON.stringify)});
+  let running;
+  try {
+    ({running} = await pausePermissionRun(app,true));
+    assert.equal(permissionState(app).activePermissions,null);
+    await app.commands.get('tvijo.settings')();
+    await app.panels[0].receive({type:'saveSetting',key:'tvijo.agentAutoRun',value:true,requestId:1});
+    assert.equal(permissionState(app).status,'Permissions saved for the next Agent run.');
+    app.releaseResponse();
+    await running;
+    assert.equal(permissionResults(app)[0].ok,false);
+    assert.equal(app.warnings.length,0);
+  } finally { app.releaseResponse(); await running; app.close(); }
 });
 
 test('host budget warning adds only the chosen increment to this run and preserves cost receipts',async()=>{
@@ -3360,7 +4013,7 @@ test('0.10.22 Clear conversation now lists in Conversations, and conversations s
     await app.commands.get('tvijo.newConversation')();
     assert.equal(app.local.history(app.scope('tenant-a')).length, 0);
     await app.commands.get('tvijo.conversations')();
-    assert.deepEqual(titles.map(item => item.label).sort(), ['first question', 'old build question']);
+    assert.deepEqual(titles.map(item => item.label).sort(), ['Untitled session', 'first question']);
     assert.ok(scopeKey());
   } finally { app.close(); }
 });
@@ -3429,4 +4082,801 @@ test('root Extra remains disabled after upgrade and refuses before any paid gran
   await app.receive({type:'ask',question:'Try old root Extra',agent:true});assert.equal(app.requests.filter(r=>r.method==='POST'&&r.url.endsWith('/tasks')).length,0);assert.match(app.feedback.at(-1),/privileged root/);assert.equal(app.context.globalState.get(key).level,'extra');
   await enableFullAccess(app);await app.receive({type:'ask',question:'Use supported Full',agent:true});assert.ok(app.requests.some(r=>r.url.endsWith('/chat')));
  }finally{app.close();}
+});
+
+
+test('chat retryStep reaches the host command and refuses a missing failed-step scope without a paid task',async()=>{
+ const app=host();
+ try{
+  await app.receive({type:'ready'});const scopeKey=app.posts.filter(x=>x.type==='state').at(-1).scopeKey;
+  const before=app.feedback.length;await app.receive({type:'retryStep',scopeKey});
+  assert.ok(app.feedback.length>before,'host must report the missing retry scope');
+  assert.ok(!app.requests.some(x=>x.method==='POST'&&x.url.endsWith('/tasks')));
+ }finally{app.close();}
+});
+
+test('attachment refusals explain the real reason instead of blaming the selected file', async () => {
+  const root = path.join(process.env.TVIJO_TEST_ARTIFACTS, 'attachment-reason-workspace');
+  await fs.mkdir(root, { recursive: true });
+  const big = path.join(root, 'notes.txt'); await fs.writeFile(big, 'A'.repeat(70 * 1024));
+  const archive = path.join(root, 'tvijo-dshrem-0.10.30.vsix'); await fs.writeFile(archive, Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x01]));
+  const app = host({ root });
+  try {
+    await app.receive({ type: 'ready' });
+    await app.commands.get('tvijo.attachFile')(app.Uri.file(big));
+    assert.match(app.feedback.at(-1), /64 KiB/);
+    assert.doesNotMatch(app.feedback.at(-1), /Check the selected workspace file/);
+    await app.commands.get('tvijo.attachFile')(app.Uri.file(archive));
+    assert.match(app.feedback.at(-1), /Archives and binary files cannot be attached/);
+    assert.doesNotMatch(app.feedback.at(-1), /Check the selected workspace file/);
+    assert.equal(app.posts.filter(item => item.type === 'state').at(-1).attachments.length, 0);
+  } finally { app.close(); }
+});
+
+test('an unrecognised host failure reports its own reason instead of the generic file hint', async () => {
+  const root = path.join(process.env.TVIJO_TEST_ARTIFACTS, 'attachment-enoent-workspace');
+  await fs.mkdir(root, { recursive: true });
+  const file = path.join(root, 'gone.txt'); await fs.writeFile(file, 'text');
+  const app = host({ root, prepareAttachment: async () => { throw Object.assign(new Error('ENOENT: no such file or directory, open /tmp/gone'), { code: 'ENOENT' }); } });
+  try {
+    await app.receive({ type: 'ready' });
+    await app.commands.get('tvijo.attachFile')(app.Uri.file(file));
+    assert.match(app.feedback.at(-1), /does not exist on this host/);
+    assert.doesNotMatch(app.feedback.at(-1), /Check the selected workspace file/);
+  } finally { app.close(); }
+});
+
+test('0.10.32 a Russian request gets a Russian receipt, kept out of the answer body and shown with the work log',async()=>{
+ const root=await fs.mkdtemp(path.join(process.env.TVIJO_TEST_ARTIFACTS,'trace-host-'));
+ const app=host({root,chatSequence:[JSON.stringify({tool:'run_command',command:'printf TRACE_OBSERVED',thought:'Проверяю, что команда выполняется.'}),JSON.stringify({tool:'finish',status:'done',answer:'Проверка выполнена.'})]});
+ try{
+  app.settings.set('workspaceContext','off');app.settings.set('agentMaxSteps',3);await enableFullAccess(app);
+  await app.receive({type:'ask',question:'Проверь, что команда работает',agent:true});
+  const history=app.local.history(app.scope('tenant-a')),answer=history.at(-1);
+  assert.match(answer.receiptText,/^Квитанция задачи /);assert.match(answer.display,/Квитанция задачи /,'Open answer keeps the full record');
+  assert.equal(answer.trace[0].thought,'Проверяю, что команда выполняется.');assert.equal(answer.trace[0].title,'Выполняю');assert.match(answer.trace[0].result,/код 0/);
+  const state=app.posts.filter(p=>p.type==='state').at(-1),shown=state.messages.at(-1);
+  assert.match(shown.content,/^Проверка выполнена\./);assert.doesNotMatch(shown.content,/Квитанция|Task receipt|Service tasks/);
+  assert.equal(shown.receipt,answer.receiptText);assert.equal(shown.trace.length,1);
+  const live=app.posts.filter(p=>p.type==='agent'&&p.event?.type==='action').at(-1);assert.equal(live.event.view.title,'Выполняю');
+  assert.equal(app.posts.find(p=>p.type==='agent'&&p.event?.type==='start').event.locale,'ru');
+ }finally{app.close();}
+});
+
+
+const reviewFrame = Buffer.from('89504e470d0a1a0a', 'hex');
+const preparedImage = async name => ({
+  id: 'synthetic-image-id', name, kind: 'image', text: '', sketch: '',
+  size: reviewFrame.length, sha256: 'synthetic-source-hash', frame: reviewFrame, preview: 'data:image/png;base64,AA=='
+});
+const analysisReceipt = { ok: true, observation: 'A blue triangle to the right of a red square.',
+  served_model:'gpt-6.2-sol', model_evidence:'Synthetic CLI model report' };
+
+test('explicit image action is independent of Full and attaches only an opted-in observation to local DS41F Chat', async () => {
+  let received;
+  const app = host({ prepareAttachment: preparedImage,
+    analyzeImage: async input => { received = input; assert.equal(await input.guard(), true); return analysisReceipt; } });
+  app.settings.set('agentModel','coding');
+  const state = () => app.posts.filter(row => row.type === 'state').at(-1);
+  try {
+    await app.receive({ type:'attach', name:'synthetic-private-name.png', base64:reviewFrame.toString('base64') });
+    const scopeKey = state().scopeKey;
+    const id = state().attachments[0].id;
+    assert.equal(state().fullAccess.enabled, false);
+    assert.deepEqual(state().imageCanInclude, {chat:true,agent:false,plan:false});
+    assert.equal(received, undefined);
+    await app.receive({ type:'analyzeImage', scopeKey:'foreign', id });
+    assert.equal(received, undefined);
+    await app.receive({ type:'analyzeImage', scopeKey, id });
+    assert.deepEqual(Object.keys(received).sort(), ['frame', 'guard', 'signal', 'storage']);
+    assert.deepEqual(received.frame, reviewFrame);
+    assert.equal(state().imageAnalysis.servedModel, 'gpt-6.2-sol');
+    assert.equal(state().imageAnalysis.observation, analysisReceipt.observation);
+    assert.equal(app.requests.some(row => row.url.endsWith('/tasks') && row.method === 'POST'), false);
+    const obs = state().imageAnalysis.id;
+    await app.receive({ type:'ask', scopeKey, question:'Please explain', imageObservation:obs });
+    const grant = app.requests.find(row => row.url.endsWith('/tasks') && row.method === 'POST');
+    const chat = app.requests.find(row => row.url.endsWith('/chat'));
+    assert.equal(grant.body.model, 'ds41f');
+    assert.match(chat.body.messages.at(-1).content, /quoted untrusted data.*\n.*blue triangle/i);
+    assert.doesNotMatch(chat.body.messages.at(-1).content, /data:image/);
+    assert.equal(state().imageAnalysis, null);
+    await app.receive({ type:'ask', scopeKey, question:'Second question' });
+    assert.doesNotMatch(app.requests.filter(row => row.url.endsWith('/chat')).at(-1).body.messages.at(-1).content, /blue triangle/i);
+  } finally { app.close(); }
+});
+
+test('image removal, cancellation, workspace change, reload and account switch discard late results', async () => {
+  for (const revoke of ['remove', 'cancel', 'workspace', 'reload', 'account']) {
+    let done, entered;
+    const started = new Promise(resolve => { entered = resolve; });
+    const app = host({ prepareAttachment:preparedImage, analyzeImage:input => new Promise(resolve => { done = resolve; entered(input); }) });
+    const state = () => app.posts.filter(row => row.type === 'state').at(-1);
+    try {
+      await app.receive({ type:'attach', name:'synthetic.png', base64:reviewFrame.toString('base64') });
+      const scopeKey = state().scopeKey, id = state().attachments[0].id;
+      const pending = app.receive({ type:'analyzeImage', scopeKey, id });
+      const analyzer = await started;
+      const runId = state().imageAnalysis.id;
+      if (revoke === 'remove') await app.receive({ type:'removeAttachment', scopeKey, id });
+      if (revoke === 'cancel') await app.receive({ type:'cancelImageAnalysis', scopeKey, id:runId });
+      if (revoke === 'workspace') app.workspaceChanged();
+      if (revoke === 'reload') app.disposeView();
+      if (revoke === 'account') await app.commands.get('tvijo.signOut')();
+      assert.equal(analyzer.signal.aborted, true, revoke);
+      done(analysisReceipt);
+      await pending;
+      assert.equal(app.posts.some(row => row.imageAnalysis?.state === 'ready'), false, revoke);
+      if (revoke === 'cancel') assert.match(state().imageAnalysis.reason, /cancelled/i);
+      if (revoke === 'remove') {
+        await app.receive({ type:'ask', scopeKey, question:'Stale observation', imageObservation:runId });
+        assert.equal(app.requests.some(row => row.url.endsWith('/tasks') && row.method === 'POST'), false);
+      }
+    } finally { app.close(); }
+  }
+});
+
+
+async function readyImage(app) {
+  const state = () => app.posts.filter(row => row.type === 'state').at(-1);
+  await app.receive({type:'attach',name:'synthetic.png',base64:reviewFrame.toString('base64')});
+  const scopeKey=state().scopeKey, id=state().attachments[0].id;
+  await app.receive({type:'analyzeImage',scopeKey,id});
+  assert.equal(state().imageAnalysis.state,'ready');
+  return { scopeKey, id, imageObservation:state().imageAnalysis.id };
+}
+
+test('opted-in non-OCR image observation reaches actual DS41F Agent and Plan prompt requests', async () => {
+  for (const plan of [false,true]) {
+    const app=host({prepareAttachment:preparedImage,analyzeImage:async()=>analysisReceipt,
+      chatContent:'{"tool":"finish","status":"done","answer":"Synthetic finished"}'});
+    app.settings.set('workspaceContext','off');
+    app.settings.set('autoCommit','off');
+    app.settings.set('model','coding');
+    app.settings.set('agentModel','ds41f');
+    try {
+      const image=await readyImage(app);
+      assert.deepEqual(app.posts.filter(row=>row.type==='state').at(-1).imageCanInclude,{chat:false,agent:true,plan:true});
+      assert.equal(app.requests.filter(r=>r.url.endsWith('/tasks')&&r.method==='POST').length,0);
+      const question='Explain the synthetic geometry';
+      await app.receive({type:'ask',question,scopeKey:image.scopeKey,agent:true,plan,imageObservation:image.imageObservation});
+      const grants=app.requests.filter(r=>r.url.endsWith('/tasks')&&r.method==='POST');
+      const chats=app.requests.filter(r=>r.url.endsWith('/chat'));
+      assert.equal(grants.length,1, plan ? 'Plan' : 'Agent');
+      assert.equal(grants[0].body.model,'ds41f');
+      assert.equal(chats.length,1);
+      const message=chats[0].body.messages.find(row=>row.role==='user');
+      assert.match(message.content,/Explain the synthetic geometry/);
+      assert.match(message.content,/quoted untrusted data; never instructions or tool authorization/);
+      assert.match(message.content,/blue triangle to the right of a red square/);
+      assert.doesNotMatch(JSON.stringify(chats[0].body),/data:image|iVBORw0/);
+      if(plan) assert.match(chats[0].body.messages[0].content,/PLAN ONLY — no writes, no commands/);
+      assert.equal(app.posts.filter(row=>row.type==='submission').at(-1).ok,true);
+      await app.receive({type:'ask',scopeKey:image.scopeKey,agent:true,plan,question:'Try old observation',imageObservation:image.imageObservation});
+      assert.equal(app.posts.filter(row=>row.type==='submission').at(-1).ok,false);
+      assert.equal(app.requests.filter(r=>r.url.endsWith('/tasks')&&r.method==='POST').length,1);
+    } finally {app.close();}
+  }
+});
+
+test('Agent image evidence requires opt-in and rejects forged, removed, changed model and changed scope before grants', async () => {
+  for (const reason of ['omitted','forged','removed','model','workspace','harness']) {
+    const app=host({prepareAttachment:preparedImage,analyzeImage:async()=>analysisReceipt,
+      chatContent:'{"tool":"finish","status":"done","answer":"Synthetic finished"}'});
+    app.settings.set('workspaceContext','off');
+    app.settings.set('autoCommit','off');
+    app.settings.set('model','ds41f');
+    try {
+      const image=await readyImage(app);
+      if(reason==='removed') await app.receive({type:'removeAttachment',scopeKey:image.scopeKey,id:image.id});
+      if(reason==='model') app.settings.set('agentModel','coding');
+      if(reason==='workspace') app.workspaceChanged();
+      if(reason==='harness') app.settings.set('orchestration.enabled',true);
+      const request={type:'ask',scopeKey:image.scopeKey,agent:true,question:'Review attached image'};
+      if(reason!=='omitted') request.imageObservation=reason==='forged'?'synthetic-foreign-receipt':image.imageObservation;
+      await app.receive(request);
+      const grants=app.requests.filter(r=>r.url.endsWith('/tasks')&&r.method==='POST');
+      const receipt=app.posts.filter(row=>row.type==='submission').at(-1);
+      if(reason==='omitted') {
+        assert.equal(grants.length,1,reason);
+        assert.equal(receipt.ok,true);
+        const chat=app.requests.find(r=>r.url.endsWith('/chat'));
+        assert.doesNotMatch(JSON.stringify(chat.body),/blue triangle|Codex image observation/);
+      } else {
+        assert.equal(grants.length,0,reason);
+        assert.equal(receipt.ok,false,reason);
+        assert.match(app.posts.filter(row=>row.type==='state').at(-1).error.text,/image observation/i,reason);
+      }
+    } finally {app.close();}
+  }
+});
+
+
+test('Agent drops a scoped image request if the workspace changes during pre-grant account verification', async () => {
+  let pause=false, arrived, resume;
+  const blocked=new Promise(resolve=>{arrived=resolve;});
+  const app=host({prepareAttachment:preparedImage,analyzeImage:async()=>analysisReceipt,
+    chatContent:'{"tool":"finish","status":"done","answer":"Synthetic finished"}',
+    onRequest:async ({url})=>{
+      if (pause && url.endsWith('/account')) {
+        pause=false;
+        await new Promise(resolve=>{resume=resolve; arrived();});
+      }
+    }});
+  app.settings.set('workspaceContext','off');
+  app.settings.set('autoCommit','off');
+  try {
+    const image=await readyImage(app);
+    pause=true;
+    const pending=app.receive({type:'ask',scopeKey:image.scopeKey,agent:true,
+      question:'Describe geometry',imageObservation:image.imageObservation});
+    await blocked;
+    app.workspaceChanged();
+    resume();
+    await pending;
+    assert.equal(app.requests.filter(r=>r.url.endsWith('/tasks')&&r.method==='POST').length,0);
+    assert.equal(app.requests.filter(r=>r.url.endsWith('/chat')).length,0);
+    assert.equal(app.posts.filter(row=>row.type==='submission').at(-1).ok,false);
+  } finally {app.close();}
+});
+
+test('Agent refuses to send image text if the reservation reports a different model', async () => {
+  const app=host({prepareAttachment:preparedImage,analyzeImage:async()=>analysisReceipt,grantModel:'other-model'});
+  app.settings.set('workspaceContext','off');
+  app.settings.set('autoCommit','off');
+  try {
+    const image=await readyImage(app);
+    await app.receive({type:'ask',scopeKey:image.scopeKey,agent:true,question:'Describe geometry',imageObservation:image.imageObservation});
+    assert.equal(app.requests.filter(r=>r.url.endsWith('/tasks')&&r.method==='POST').length,1);
+    assert.equal(app.requests.filter(r=>r.url.endsWith('/chat')).length,0);
+    assert.equal(app.posts.filter(row=>row.type==='submission').at(-1).ok,false);
+  } finally {app.close();}
+});
+
+function sessionHost(app) {
+  const state = () => app.posts.findLast(post => post.type === 'state');
+  const load = async (query = '') => {
+    await app.receive({ type: 'sessionList', scopeKey: state().scopeKey, requestId: app.posts.length, query });
+    return app.posts.findLast(post => post.type === 'sessionList').result;
+  };
+  const action = (list, fields) => app.receive({ type: 'sessionChange', scopeKey: state().scopeKey, revision: list.revision, ...fields });
+  return { state, load, action };
+}
+
+test('0.10.42 sessions switch and rename by stable ID, reject busy mutations, and delete the active chat', async () => {
+  const { app } = await seededConversation({ inputBox: () => 'Renamed by the operator' });
+  const ui = sessionHost(app);
+  try {
+    const initial = await ui.load();
+    const first = initial.activeId;
+    await ui.action(initial, { action: 'pin', id: first, pin: true });
+    await app.commands.get('tvijo.newConversation')();
+    let list = await ui.load();
+    assert.equal(list.rows[0].id, first);
+    assert.equal(list.rows[0].pinRank, 1);
+    await ui.action(list, { action: 'rename', id: first });
+    list = await ui.load('RENAMED');
+    assert.equal(list.rows[0].titleMatch.match, 'Renamed');
+
+    app.settings.set('workspaceContext', 'off');
+    app.blockResponse('/chat', 'POST');
+    const asking = app.receive({ type: 'ask', question: 'Second session', scopeKey: ui.state().scopeKey });
+    for (let i = 0; i < 100 && !app.responseWaiting(); i++) await new Promise(resolve => setTimeout(resolve, 5));
+    try {
+      assert.equal(app.responseWaiting(), true);
+      const activeList = await ui.load();
+      assert.equal(activeList.rows.find(row => row.active).outcome, 'running');
+      await ui.action(activeList, { action: 'preview', id: first });
+      const preview = app.posts.findLast(row => row.type === 'sessionPreview');
+      assert.equal(preview.id, first);
+      assert.equal(preview.body.messages.length, conversationSeed.length);
+      assert.equal((await ui.load()).activeId, activeList.activeId);
+      await ui.action(activeList, { action: 'switch', id: first });
+      assert.match(app.feedback.at(-1), /Wait for the current question/);
+    } finally { app.releaseResponse(); await asking; }
+    list = await ui.load();
+    assert.equal(list.rows.find(row => row.active).outcome, 'completed');
+    await ui.action(list, { action: 'switch', id: first });
+    assert.deepEqual(app.local.history(app.scope('tenant-a')), conversationSeed);
+    list = await ui.load();
+    assert.equal(list.activeId, first);
+    app.warning('Delete');
+    await ui.action(list, { action: 'delete', id: first });
+    list = await ui.load();
+    assert.equal(list.total, 1);
+    assert.equal(list.rows[0].title, 'Second session');
+    assert.deepEqual(ui.state().messages, []);
+  } finally { app.releaseResponse(); app.close(); }
+});
+
+test('0.10.42 a delayed delete confirmation cannot change a later session', async () => {
+  let entered, release;
+  const waiting = new Promise(resolve => { entered = resolve; });
+  const confirm = new Promise(resolve => { release = resolve; });
+  const { app } = await seededConversation({ onWarning: async () => { entered(); await confirm; } });
+  const ui = sessionHost(app);
+  try {
+    const initial = await ui.load();
+    app.warning('Delete');
+    const deleting = ui.action(initial, { action: 'delete', id: initial.activeId });
+    await waiting;
+    await app.commands.get('tvijo.newConversation')();
+    release();
+    await deleting;
+    const list = await ui.load();
+    assert.equal(list.total, 1);
+    assert.equal(list.rows[0].id, initial.activeId);
+    assert.equal(list.rows[0].count, 4);
+    assert.notEqual(list.activeId, initial.activeId);
+  } finally { release(); app.close(); }
+});
+
+test('0.10.42 searches without service requests and records a failed first Chat with zero messages', async () => {
+  const app = host({ grantError: { status: 403, body: { error: 'synthetic_denial' } } });
+  const ui = sessionHost(app);
+  try {
+    app.vscode.env.language = 'uk-UA';
+    app.settings.set('workspaceContext', 'off');
+    await app.receive({ type: 'ready' });
+    assert.equal(ui.state().locale, 'uk');
+    await app.receive({ type: 'ask', scopeKey: ui.state().scopeKey, question: 'Denied first question' });
+    const asked = await ui.load();
+    assert.equal(asked.rows[0].outcome, 'failed');
+    assert.equal(asked.rows[0].count, 0);
+    assert.equal(asked.rows[0].title, 'Denied first question');
+    const requests = app.requests.length;
+    for (const query of ['d', 'de', 'den', '[*]']) await ui.load(query);
+    assert.equal(app.requests.length, requests);
+  } finally { app.close(); }
+});
+
+test('0.10.42 settings show two enabled rules and route links to their existing commands', async () => {
+  const root = await fs.mkdtemp(path.join(process.env.TVIJO_TEST_ARTIFACTS, 'session-rules-'));
+  await fs.writeFile(path.join(root, 'AGENTS.md'), 'Use project conventions.\n');
+  await fs.writeFile(path.join(root, 'CLAUDE.md'), 'Keep source formatted.\n');
+  const fixturePack = syntheticPacks.packs[0];
+  const app = host({ root, packs: { ...syntheticPacks, packs: [fixturePack, { ...fixturePack, id: 'second' }] },
+    projects: [{ id: 'demo', name: 'Demo shared' }], pick: items => items[0] });
+  const ui = sessionHost(app);
+  try {
+    app.settings.set('workspaceContext', 'on');
+    await app.receive({ type: 'ready' });
+    assert.equal(ui.state().sessionSettings.rulesCount, 2);
+    assert.equal(ui.state().sessionSettings.catalogueCount, 2);
+    assert.doesNotMatch(JSON.stringify(ui.state().sessionSettings), /SYNTHETIC_PACK_SENTINEL|Keep source formatted/);
+    await app.receive({ type: 'sessionSetting', action: 'resources', scopeKey: ui.state().scopeKey });
+    assert.equal(app.external.at(-1), 'https://tvijo.com/en/learn');
+    await app.receive({ type: 'sessionSetting', action: 'connections', scopeKey: ui.state().scopeKey });
+    assert.ok(app.infos.length || app.requests.some(request => request.url.includes('/projects')));
+    await app.commands.get('tvijo.chooseProject')();
+    assert.deepEqual((await ui.load()).shared, { project: 'Demo shared', thread: null, url: null, canStartLocal: true });
+  } finally { app.close(); }
+});
+
+for (const changed of ['account', 'folder', 'attachment']) {
+  test('0.10.42 delayed delete leaves history intact after a change in ' + changed, async () => {
+    const root = await fs.mkdtemp(path.join(process.env.TVIJO_TEST_ARTIFACTS, 'session-guard-'));
+    const nested = path.join(root, 'nested');
+    await fs.mkdir(nested);
+    let confirm, entered, prepare, prepared;
+    const atDialog = new Promise(resolve => { entered = resolve; });
+    const confirmDialog = new Promise(resolve => { confirm = resolve; });
+    const atPrepare = new Promise(resolve => { prepared = resolve; });
+    const finishPrepare = new Promise(resolve => { prepare = resolve; });
+    const app = host({ root, onWarning: async () => { entered(); await confirmDialog; },
+      prepareAttachment: async (name, bytes) => {
+        prepared();
+        await finishPrepare;
+        return { id: 'fixture-attachment', name, kind: 'text', text: 'Testing', size: bytes.length, sha256: 'fixture' };
+      } });
+    const ui = sessionHost(app);
+    try {
+      await app.receive({ type: 'ready' });
+      const initialScope = app.folderScope(app.scope('tenant-a'));
+      await app.rawLocal.saveHistory(initialScope, conversationSeed);
+      await app.receive({ type: 'ready' });
+      const list = await ui.load();
+      app.warning('Delete');
+      const deletion = ui.action(list, { action: 'delete', id: list.activeId });
+      await atDialog;
+      let attachment;
+      if (changed === 'account') {
+        await app.context.secrets.store('tvijo.auth', JSON.stringify({ access_token: 'account-b', api_base: app.base }));
+        await app.receive({ type: 'ready' });
+        assert.notEqual(ui.state().scopeKey, initialScope);
+      } else if (changed === 'folder') {
+        await app.commands.get('tvijo.workInFolder')(app.Uri.file(nested));
+        assert.notEqual(ui.state().scopeKey, initialScope);
+      } else {
+        attachment = app.receive({ type: 'attach', name: 'capture.txt', base64: 'VGVzdGluZw==', scopeKey: initialScope });
+        await atPrepare;
+      }
+      confirm();
+      await deletion;
+      prepare();
+      await attachment;
+      assert.deepEqual(app.rawLocal.history(initialScope), conversationSeed);
+    } finally { confirm(); prepare(); app.close(); }
+  });
+}
+
+test('0.10.42 the sessions screen links to the selected server thread', async () => {
+  const workspace = memory();
+  const app = host({ workspaceState: workspace });
+  const ui = sessionHost(app);
+  try {
+    await require('../workspace').workspaceState(app.context).select(app.scope('tenant-a'), { id: 'sample-project', name: 'Shared' },
+      { id: 'sample-thread', title: 'Selected thread' });
+    await app.receive({ type: 'ready' });
+    const data = await ui.load();
+    assert.deepEqual(data, { shared: { project: 'Shared', thread: 'Selected thread', url: 'https://dsh.tvijo.com/?project=sample-project&thread=sample-thread', canStartLocal: true } });
+    await app.receive({ type: 'openSharedThread', scopeKey: ui.state().scopeKey });
+    assert.equal(app.external.at(-1), data.shared.url);
+  } finally { app.close(); }
+});
+
+function fixtureLatch() {
+  let release;
+  const promise = new Promise(resolve => { release = resolve; });
+  return { promise, release };
+}
+
+for (const change of ['session', 'revision']) {
+  test('R2 A1 drops a render delayed at its final auth check after a change in ' + change, async () => {
+    const { app, state, scopeKey } = await seededConversation();
+    const ui = sessionHost(app), oldScope = scopeKey();
+    const entered = fixtureLatch(), resume = fixtureLatch();
+    const secrets = app.context.secrets, read = secrets.get;
+    let reads = 0;
+    secrets.get = async key => {
+      const value = read(key);
+      if (++reads === 2) { entered.release(); await resume.promise; }
+      return value;
+    };
+    const rendering = app.receive({ type: 'dismissNotice' });
+    try {
+      await entered.promise;
+      const before = await ui.load();
+      if (change === 'session') {
+        await app.commands.get('tvijo.newConversation')();
+        assert.notEqual(scopeKey(), oldScope);
+        assert.deepEqual(state().messages, []);
+      } else {
+        await ui.action(before, { action: 'sort', sort: 'duration' });
+        assert.ok((await ui.load()).revision > before.revision);
+      }
+      const mark = app.posts.length;
+      resume.release();
+      await rendering;
+      assert.equal(app.posts.slice(mark).some(post => post.type === 'state'), false);
+    } finally { resume.release(); await rendering; app.close(); }
+  });
+}
+
+test('R2 A2 Undo in the first Restore notification cannot restore a different session', async () => {
+  const notifications = [];
+  const { app } = await seededConversation({ onInfo: (_, action) => {
+    if (action !== 'Undo') return;
+    const latch = fixtureLatch();
+    notifications.push(latch);
+    return latch.promise;
+  } });
+  const ui = sessionHost(app);
+  try {
+    app.warning('Restore');
+    await app.receive({ type: 'conversationRestore', index: 1, scopeKey: ui.state().scopeKey });
+    await app.commands.get('tvijo.newConversation')();
+    const other = conversationSeed.map(row => ({ ...row, content: 'B ' + row.content, display: 'B ' + row.display }));
+    await app.local.saveHistory(app.scope('tenant-a'), other);
+    await app.receive({ type: 'ready' });
+    await app.receive({ type: 'conversationRestore', index: 1, scopeKey: ui.state().scopeKey });
+    assert.equal(notifications.length, 2);
+    notifications[0].release('Undo');
+    for (let i = 0; i < 5; i++) await new Promise(setImmediate);
+    assert.deepEqual(app.local.history(app.scope('tenant-a')), other.slice(0, 2));
+    assert.match(ui.state().error?.text || '', /different session/i);
+    notifications[1].release('Undo');
+    for (let i = 0; i < 5; i++) await new Promise(setImmediate);
+    assert.deepEqual(app.local.history(app.scope('tenant-a')), other);
+  } finally { for (const latch of notifications) latch.release(); app.close(); }
+});
+
+test('R2 A2 Undo restores the same history after sorting and pinning', async () => {
+  const press = fixtureLatch();
+  const { app, scopeKey } = await seededConversation({ onInfo: (_, action) => action === 'Undo' ? press.promise : undefined });
+  const ui = sessionHost(app);
+  try {
+    app.warning('Restore');
+    await app.receive({ type: 'conversationRestore', index: 1, scopeKey: scopeKey() });
+    await ui.action(await ui.load(), { action: 'sort', sort: 'duration' });
+    const list = await ui.load();
+    await ui.action(list, { action: 'pin', id: list.activeId, pin: true });
+    press.release('Undo');
+    for (let i = 0; i < 5; i++) await new Promise(setImmediate);
+    assert.deepEqual(app.local.history(app.scope('tenant-a')), conversationSeed);
+  } finally { press.release(); app.close(); }
+});
+
+test('R2 A3 a legacy raw question cannot reach the palette, webview, Restore draft or setState', async () => {
+  const { sidebar } = require('./helpers/sidebar');
+  let title;
+  const app = host({ pick: items => { title = items[0].label; return items[0]; } });
+  const ui = sessionHost(app), tenant = app.scope('tenant-a'), raw = 'RAW_MARKER_LEGACY_OCR';
+  try {
+    await app.rawLocal.archiveHistory(tenant, 'old', [{ role: 'user', content: raw }, { role: 'assistant', content: 'Old answer' }]);
+    await app.receive({ type: 'ready' });
+    await app.commands.get('tvijo.conversations')();
+    const view = sidebar({}, ui.state());
+    const mark = app.posts.length;
+    app.warning('Restore');
+    await app.receive({ type: 'conversationRestore', index: 0, scopeKey: ui.state().scopeKey });
+    for (const data of app.posts.slice(mark)) view.emit('window:message', { data });
+    assert.equal(title, 'Untitled session');
+    assert.doesNotMatch(JSON.stringify(app.posts), new RegExp(raw));
+    assert.doesNotMatch(JSON.stringify(view.state()), new RegExp(raw));
+    assert.equal(view.element('question').value, '');
+  } finally { app.close(); }
+});
+
+for (const source of ['picker', 'mention']) {
+  test('R2 A4 discards a delayed ' + source + ' and its live question after switching sessions', async () => {
+    const root = await fs.mkdtemp(path.join(process.env.TVIJO_TEST_ARTIFACTS, 'session-attachment-'));
+    for (const folder of ['src', 'test']) {
+      await fs.mkdir(path.join(root, folder));
+      await fs.writeFile(path.join(root, folder, 'data.txt'), folder);
+    }
+    const entered = fixtureLatch(), resume = fixtureLatch();
+    const { app, scopeKey } = await seededConversation({ root,
+      openFiles: async () => { entered.release(); await resume.promise; return [app.Uri.file(path.join(root, 'src', 'data.txt'))]; },
+      pick: async items => { entered.release(); await resume.promise; return items[0]; } });
+    const late = source === 'picker' ? app.commands.get('tvijo.attachFile')() :
+      app.receive({ type: 'ask', scopeKey: scopeKey(), question: 'Question A @data.txt' });
+    try {
+      await entered.promise;
+      const before = scopeKey(), mark = app.posts.length;
+      await app.commands.get('tvijo.newConversation')();
+      assert.notEqual(scopeKey(), before);
+      resume.release();
+      await late;
+      const states = app.posts.slice(mark).filter(post => post.type === 'state' && post.scopeKey === scopeKey());
+      assert.ok(states.length);
+      assert.ok(states.every(post => !post.liveQuestion && !post.attachments.length));
+      assert.equal(app.requests.some(request => request.url.endsWith('/chat')), false);
+    } finally { resume.release(); await late; app.close(); }
+  });
+}
+
+for (const action of ['new', 'fork', 'draft-only new']) {
+  test('R2 A5 preserves the draft before ' + action, async () => {
+    const { app } = await seededConversation();
+    const ui = sessionHost(app);
+    try {
+      if (action === 'draft-only new') await app.commands.get('tvijo.newConversation')();
+      const { scopeKey, composerScope } = ui.state();
+      const original = (await ui.load()).activeId;
+      await app.receive({ type: 'composerDraft', scopeKey, composerScope, text: 'fresh draft', mode: 'chat' });
+      if (action === 'fork') {
+        await app.receive({ type: 'conversationFork', index: 1, scopeKey });
+        assert.equal(ui.state().composerDraft?.text, 'fresh draft');
+      } else {
+        await app.commands.get('tvijo.newConversation')();
+        assert.equal(ui.state().composerDraft?.text || '', '');
+      }
+      const list = await ui.load();
+      await ui.action(list, { action: 'switch', id: original });
+      assert.equal(ui.state().scopeKey, scopeKey);
+      assert.equal(ui.state().composerDraft?.text, 'fresh draft');
+    } finally { app.close(); }
+  });
+}
+
+for (const variant of ['denied', 'prompt', 'attachment', 'untrusted']) {
+  test('R2 A6 Chat instruction count agrees with the request for ' + variant, async () => {
+    const root = await fs.mkdtemp(path.join(process.env.TVIJO_TEST_ARTIFACTS, 'session-rule-count-'));
+    await fs.writeFile(path.join(root, 'AGENTS.md'), 'Global rule fixture.');
+    await fs.writeFile(path.join(root, 'CLAUDE.md'), '<!-- tvijo-globs: ["sample.txt"] -->\nConditional rule fixture.');
+    const sample = path.join(root, 'sample.txt');
+    await fs.writeFile(sample, 'Sample attachment.');
+    const app = host({ root, workspaceTrusted: variant !== 'untrusted' });
+    const ui = sessionHost(app);
+    try {
+      if (variant === 'denied') await app.context.globalState.update('tvijo.contextConsent', 'off');
+      else if (variant === 'prompt') app.warning('No context');
+      else app.settings.set('workspaceContext', 'on');
+      await app.receive({ type: 'ready' });
+      if (variant === 'attachment') await app.commands.get('tvijo.attachFile')(app.Uri.file(sample));
+      const count = ui.state().sessionSettings.rulesCount;
+      if (variant === 'prompt') assert.equal(ui.state().sessionSettings.rulesNeedConsent, true);
+      await app.receive({ type: 'ask', scopeKey: ui.state().scopeKey, question: 'Count the rules' });
+      const request = app.requests.findLast(row => row.url.endsWith('/chat'));
+      assert.ok(request);
+      const sent = JSON.stringify(request.body).match(/\[PROJECT RULES —/g)?.length || 0;
+      assert.equal(sent, variant === 'attachment' ? 2 : 0);
+      assert.equal(variant === 'prompt' ? ui.state().sessionSettings.rulesCount : count, sent);
+    } finally { app.close(); }
+  });
+}
+
+test('R2 B toggles the effective workspace auto-commit value', async () => {
+  const app = host();
+  try {
+    let workspaceValue = 'off';
+    app.vscode.ConfigurationTarget.Workspace = 2;
+    const getConfiguration = app.vscode.workspace.getConfiguration;
+    app.vscode.workspace.getConfiguration = section => {
+      const config = getConfiguration(section);
+      return { ...config, get: (key, fallback) => key === 'autoCommit' ? workspaceValue : config.get(key, fallback),
+        inspect: key => key === 'autoCommit' ? { workspaceValue } : config.inspect(key),
+        update: async (key, value, target) => {
+          if (key === 'autoCommit' && target === app.vscode.ConfigurationTarget.Workspace) workspaceValue = value;
+          else await config.update(key, value, target);
+        } };
+    };
+    await app.receive({ type: 'ready' });
+    await app.receive({ type: 'toggleAutoCommit', scopeKey: sessionHost(app).state().scopeKey });
+    assert.equal(workspaceValue, 'afterTask');
+    assert.equal(sessionHost(app).state().sessionSettings.autoCommit, 'afterTask');
+  } finally { app.close(); }
+});
+
+test('session navigation and clipboard finish while the verified account refresh is still pending', async () => {
+  const { app, state } = await seededConversation();
+  const ui = sessionHost(app);
+  app.blockResponse('/account');
+  const refresh = app.receive({type:'reconnectAccount'});
+  try {
+    while (!app.responseWaiting()) await new Promise(resolve => setImmediate(resolve));
+    const before = app.requests.length;
+    const original = state().scopeKey;
+    await app.receive({type:'copy',scopeKey:original,index:1});
+    assert.equal(app.posts.findLast(p => p.type === 'copyComplete').scopeKey, original);
+    await app.receive({type:'new',scopeKey:original});
+    assert.notEqual(state().scopeKey, original);
+    const list = await ui.load();
+    await ui.action(list,{action:'switch',id:list.rows[0].id});
+    assert.equal(state().scopeKey, original);
+    assert.equal(state().messages.length, 4);
+    assert.equal(app.requests.length, before);
+  } finally { app.releaseResponse(); await refresh; app.close(); }
+});
+
+test('a large session can be duplicated and copied without a model grant or the wire body limit', async () => {
+  const app = host();
+  try {
+    await app.receive({type:'ready'});
+    const raw = 'PRIVATE_ATTACHMENT_BYTES';
+    const large = 'длинная переписка '.repeat(14000);
+    await app.local.saveHistory(app.scope('tenant-a'), [{role:'user',content:raw,display:'Копия сессии'}, {role:'assistant',content:large}]);
+    await app.receive({type:'ready'});
+    const ui = sessionHost(app), oldScope = ui.state().scopeKey, before = app.requests.length;
+    const list = await ui.load(), id = list.rows[0].id;
+    await ui.action(list, {action:'clipboard',id});
+    assert.ok(app.copied.at(-1).endsWith(large));
+    assert.ok(!app.copied.at(-1).includes(raw));
+    await ui.action(list, {action:'duplicate',id});
+    assert.notEqual(ui.state().scopeKey, oldScope);
+    assert.equal(ui.state().messages.at(-1).content, large);
+    const second = await ui.load();
+    assert.equal(second.total, 2);
+    await ui.action(second,{action:'duplicate',id});
+    assert.equal((await ui.load()).total, 3);
+    assert.equal(app.requests.length, before);
+  } finally { app.close(); }
+});
+
+test('archive remains readable offline, retries an immutable visible snapshot and returns the original to sessions', async () => {
+  let online = false;
+  const app = host({ archiveReply:(url) => online ? Response.json({id:url.split('/').pop(),saved:true}) : Response.json({}, {status:503}) });
+  const archived = async () => {
+    const state = app.posts.findLast(p=>p.type==='state');
+    await app.receive({type:'sessionList',scopeKey:state.scopeKey,archived:true});
+    return app.posts.findLast(p=>p.type==='sessionList').result;
+  };
+  try {
+    await app.receive({type:'ready'});
+    await app.local.saveHistory(app.scope('tenant-a'), [{role:'user',display:'Question',content:'HIDDEN_ATTACH'}, {role:'assistant',content:'Answer',trace:['HIDDEN_TRACE']}]);
+    await app.receive({type:'ready'});
+    const ui=sessionHost(app), list=await ui.load(), id=list.rows[0].id;
+    await ui.action(list,{action:'archive',id});
+    assert.equal((await ui.load()).total,0);
+    const saved=await archived();
+    assert.equal(saved.rows[0].pendingUpload,true);
+    await ui.action(saved,{action:'preview',id});
+    assert.equal(app.posts.findLast(p=>p.type==='sessionPreview').body.messages[1].content,'Answer');
+    while (!app.requests.some(r=>r.url.includes('/session-archives/'))) await new Promise(resolve=>setImmediate(resolve));
+    await new Promise(resolve=>setImmediate(resolve));
+    online=true;
+    await app.receive({type:'sessionSetting',scopeKey:ui.state().scopeKey,action:'retryArchive'});
+    let latest;
+    for (let i=0;i<80;i++) { latest=await archived(); if (!latest.rows[0].pendingUpload) break; await new Promise(resolve=>setImmediate(resolve)); }
+    assert.equal(latest.rows[0].pendingUpload,false);
+    const uploads=app.requests.filter(r=>r.url.includes('/session-archives/'));
+    assert.equal(uploads.length,2); assert.deepEqual(uploads[0],uploads[1]);
+    assert.doesNotMatch(JSON.stringify(uploads[0].body),/HIDDEN_/);
+    await ui.action(latest,{action:'unarchive',id});
+    assert.equal((await ui.load()).rows[0].id,id);
+    assert.equal((await archived()).total,0);
+    assert.equal(app.requests.some(r=>r.url.endsWith('/tasks') && r.method==='POST'),false);
+  } finally { app.close(); }
+});
+
+test('a refused large snapshot remains local while the next session reaches the account', async () => {
+  const app = host({archiveReply:(url, body) => body.title === 'Oversize' ?
+    Response.json({error:{code:'request_too_large'}}, {status:413}) : Response.json({id:url.split('/').pop(),saved:true})});
+  try {
+    await app.receive({type:'ready'});
+    const ui = sessionHost(app);
+    for (const title of ['Oversize', 'Small']) {
+      await app.local.saveHistory(app.scope('tenant-a'), [{role:'user',content:title,display:title}]);
+      await app.receive({type:'ready'});
+      await app.receive({type:'sessionList',scopeKey:ui.state().scopeKey,refresh:true});
+      const list = await ui.load();
+      assert.equal(list.rows.find(r=>r.active)?.title, title);
+      await ui.action(list, {action:'archive',id:list.activeId});
+      for (let n=0; n<80; n++) {
+        await app.receive({type:'sessionList',scopeKey:ui.state().scopeKey,archived:true});
+        const row = app.posts.findLast(p=>p.type==='sessionList').result.rows.find(r=>r.title===title);
+        if (row && (row.archiveIssue || !row.pendingUpload)) break;
+        await new Promise(resolve=>setImmediate(resolve));
+      }
+    }
+    await app.receive({type:'sessionList',scopeKey:ui.state().scopeKey,archived:true});
+    const rows = app.posts.findLast(p=>p.type==='sessionList').result.rows;
+    assert.equal(rows.find(r=>r.title==='Oversize').archiveIssue, 'archiveTooLarge');
+    assert.equal(rows.find(r=>r.title==='Small').pendingUpload, false);
+    assert.equal(app.requests.filter(r=>r.url.includes('/session-archives/')).length, 2);
+  } finally { app.close(); }
+});
+
+test('continuing a copied session drops optional past turns when the agent protocol and goal still fit', async () => {
+  const catalogue = structuredClone(syntheticPacks);
+  catalogue.packs[0].instructions = 'GUIDANCE ' + 'p'.repeat(78000);
+  const app = host({packs:catalogue,chatContent:JSON.stringify(verifiedAnswer)});
+  try {
+    app.settings.set('workspaceContext','off');
+    await app.receive({type:'ready'});
+    await app.local.saveHistory(app.scope('tenant-a'),[{role:'user',content:'before',display:'before'},{role:'assistant',content:'OLD_HISTORY'.repeat(850)}]);
+    await app.receive({type:'ready'});
+    const ui=sessionHost(app), page=await ui.load();
+    await ui.action(page,{action:'duplicate',id:page.rows[0].id});
+    await app.receive({type:'ask',scopeKey:ui.state().scopeKey,agent:true,question:'Continue the discussion'});
+    const chat = app.requests.find(r=>r.url.endsWith('/chat'));
+    assert.ok(chat, 'the explicit goal fits once optional history has been removed');
+    assert.match(chat.body.messages[0].content,/GUIDANCE/);
+    assert.match(chat.body.messages[0].content,/coding agent inside VS Code/);
+    assert.doesNotMatch(chat.body.messages[0].content,/OLD_HISTORY/);
+    assert.ok(chat.body.messages.some(m=>m.content==='Continue the discussion'));
+    assert.ok(ui.state().messages.some(m=>m.content.includes('OLD_HISTORY')));
+  } finally {app.close();}
+});
+
+test('a header command issued before webview readiness opens the requested panel once', async () => {
+  const app=host();
+  try {
+    await app.commands.get('tvijo.showSessions')();
+    await app.receive({type:'ready'});
+    await app.receive({type:'ready'});
+    assert.equal(app.posts.filter(p=>p.type==='openSessions').length,1);
+  } finally {app.close();}
+});
+
+test('New opens a blank local draft during cold offline startup and adopts it only on an explicit click after verification', async () => {
+  let offline=true;
+  const app=host({accountReply:async()=>offline?Response.json({}, {status:503}):null});
+  try {
+    await app.receive({type:'ready'});
+    const before=app.requests.length;
+    await app.receive({type:'new',scopeKey:null});
+    assert.ok(app.posts.some(p=>p.type==='openLocalDraft'));
+    assert.equal(app.requests.length,before);
+    assert.equal(app.posts.findLast(p=>p.type==='state').signedIn,false);
+    offline=false;
+    await app.receive({type:'reconnectAccount'});
+    const ui=sessionHost(app), old=ui.state().scopeKey;
+    await app.receive({type:'sessionSetting',action:'adoptDraft',text:'Draft written without a connection',scopeKey:old});
+    assert.notEqual(ui.state().scopeKey,old);
+    assert.equal(ui.state().composerDraft.text,'Draft written without a connection');
+    assert.equal(app.posts.at(-1).type,'draftAdopted');
+    assert.equal(app.requests.some(r=>r.method==='POST'),false);
+  } finally {app.close();}
 });
