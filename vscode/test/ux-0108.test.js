@@ -21,7 +21,9 @@ test('0.10.8 webview literal IDs exist and header rows are removed',()=>{
   ['navigation@1', 'tvijo.newConversation'],
   ['navigation@2', 'tvijo.showSessions'],
   ['navigation@3', 'tvijo.sessionCustomizations'],
-  ['navigation@4', 'tvijo.openChatSettings']
+  ['navigation@4', 'tvijo.openChatSettings'],
+  ['navigation@5', 'tvijo.serverSessions'],
+  ['remdesk@1', 'tvijo.remdeskInbox']
  ]);
  assert.equal(c.commands.find(c=>c.command==='tvijo.newConversation').enablement,'!tvijo.busy');
 });

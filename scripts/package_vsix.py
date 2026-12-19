@@ -38,7 +38,7 @@ def build(repo, output):
     for name in sorted(filter(None, tracked)):
         rel = Path(name).relative_to("vscode")
         allowed = (
-            str(rel) in {
+            rel.as_posix() in {
                 "package.json", "extension.js", "workspace.js",
                 "README.md", "CHANGELOG.md", "PRIVACY.md",
                 "package.nls.json", "package.nls.ru.json", "package.nls.uk.json", "settings.example.json",

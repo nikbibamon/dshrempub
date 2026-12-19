@@ -1,3 +1,8 @@
+## 0.10.48 — 2026-12-19 UTC (candidate)
+
+- **Open server sessions.** Use the server icon in the Tvijo chat toolbar to check HERDR and return to approved Oh My Pi jobs in RemDesk. The existing clock icon still opens local conversations.
+- **Open Inbox.** Choose RemDesk Inbox from the chat menu or Command Palette to review reports. Your browser asks for its own access. Opening either page carries no project data and submits no jobs.
+
 ## 0.10.47 — 2026-12-04 UTC (local VSIX candidate)
 
 - **Optional automatic chat backup.** New setting "Sync chats to my archive" (off by default). When you turn it on, the visible chat of each finished Agent run is copied to your personal archive on the account website, one entry per session that is updated in place. Secrets are hidden before upload, keys and files are never sent, and a failed upload is retried later. Needs the matching gateway update.

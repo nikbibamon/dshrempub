@@ -4880,3 +4880,36 @@ test('New opens a blank local draft during cold offline startup and adopts it on
     assert.equal(app.requests.some(r=>r.method==='POST'),false);
   } finally {app.close();}
 });
+
+test('RemDesk opens fixed pages without forwarding arguments or dispatching work', async () => {
+  const app = host();
+  try {
+    // Let activation finish its normal account refresh before measuring menu actions.
+    await new Promise(resolve => setImmediate(resolve));
+    const calls = app.requests.length;
+    const open = app.commands.get('tvijo.serverSessions');
+    await open({ url: 'https://example.org/', ticket: 'private' });
+    await open('file:///tmp/other');
+    await app.commands.get('tvijo.remdeskInbox')('https://example.org/');
+    assert.deepEqual(app.external, [
+      'https://mcp.tvijo.com/m/?view=sessions',
+      'https://mcp.tvijo.com/m/?view=sessions',
+      'https://mcp.tvijo.com/m/',
+    ]);
+    assert.equal(app.requests.length, calls);
+    assert.deepEqual(app.copied, []);
+  } finally { app.close(); }
+});
+
+test('RemDesk reports a rejected or missing browser and offers only the intended URL', async () => {
+  const app = host();
+  try {
+    app.vscode.env.openExternal = async () => false;
+    await app.commands.get('tvijo.serverSessions')();
+    assert.ok(app.warnings.at(-1)[0].endsWith('https://mcp.tvijo.com/m/?view=sessions'));
+    app.vscode.env.openExternal = async () => { throw Error('private data'); };
+    await app.commands.get('tvijo.remdeskInbox')();
+    assert.ok(app.warnings.at(-1)[0].endsWith('https://mcp.tvijo.com/m/'));
+    assert.doesNotMatch(app.warnings.at(-1)[0], /private data/);
+  } finally { app.close(); }
+});

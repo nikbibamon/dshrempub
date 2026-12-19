@@ -3096,6 +3096,26 @@ function activate(context) {
     await postChatState();
   }
   command('tvijo.showSessions', () => openSessionPanel('openSessions'));
+  // Browser consent is independent of gateway credentials and local chat state.
+  // Ignore command arguments, including URLs supplied by a workspace or another extension.
+  for (const [id, url] of [
+    ['tvijo.serverSessions', 'https://mcp.tvijo.com/m/?view=sessions'],
+    ['tvijo.remdeskInbox', 'https://mcp.tvijo.com/m/'],
+  ]) {
+    context.subscriptions.push(vscode.commands.registerCommand(id, async () => {
+      try {
+        if (await vscode.env.openExternal(vscode.Uri.parse(url)) !== false) return;
+      } catch {
+        // A missing browser must leave the current conversation intact.
+      }
+      const hint = {
+        en: 'Could not open RemDesk. Open this page in your browser',
+        ru: 'Не удалось открыть RemDesk. Откройте страницу в браузере',
+        uk: 'Не вдалося відкрити RemDesk. Відкрийте сторінку у браузері',
+      }[uiLocale()];
+      await vscode.window.showWarningMessage(hint + ' — ' + url);
+    }));
+  }
   command('tvijo.sessionCustomizations', () => openSessionPanel('openSessionSettings'));
 
   const sessionSettingsCommands = {
