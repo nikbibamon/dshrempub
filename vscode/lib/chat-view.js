@@ -722,7 +722,7 @@ nav{flex-shrink:0}.run-chip{font-size:11px;padding:3px 6px;border:1px solid var(
     }
     if (event.type === 'action') {
       const action = event.action || {};
-      const detail = action.tool === 'run_command' ? action.command : action.tool === 'search' ? action.query : (action.path || '');
+      const detail = action.tool === 'run_command' ? action.command : action.tool === 'search' ? action.query : action.tool === 'browser' ? (action.url || action.ref || action.action || '') : (action.path || '');
       agentLine(action.tool || t('agentTitle'), detail, '', agentSteps.get(event.step) || currentAgentStep || agentLog);
       return;
     }

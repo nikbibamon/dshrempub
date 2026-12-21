@@ -1,3 +1,9 @@
+## 0.10.49 — 2026-12-21 UTC (local VSIX candidate)
+
+- **Optional browser tool.** Agent and Full access can open one approved web origin, take a bounded accessibility-style snapshot, click, fill, press, select, take a local screenshot and close. The same page persists across steps; refs come only from the latest snapshot. Plan, Ask and restricted modes refuse the tool before any process starts.
+- **Separate, pinned browser runtime.** `tvijo.browserNodePath` names a trusted Node 22/24; `playwright-core` 1.66.1 and Chromium are installed outside the workspace. The VSIX keeps no npm runtime dependency and never downloads a browser automatically. Empty setting disables the tool; root hosts are refused.
+- **Bounded and private.** Public HTTPS and loopback HTTP ports 1024–65535 only; one origin per session; other origins, redirects, secrets, uploads, downloads, popups and arbitrary JavaScript are refused. Typed text is hidden from the work log; screenshots stay local and only metadata reaches the model. A crashed or idle browser is closed and never replayed automatically.
+
 ## 0.10.48 — 2026-12-19 UTC (candidate)
 
 - **Open server sessions.** Use the server icon in the Tvijo chat toolbar to check HERDR and return to approved Oh My Pi jobs in RemDesk. The existing clock icon still opens local conversations.

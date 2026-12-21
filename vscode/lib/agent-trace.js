@@ -19,8 +19,8 @@ function textLocale(text) {
 }
 
 const COPY = {
-  en: {read:'Read', lines:'lines', list:'List', search:'Search', in:'in', run:'Run', write:'Write', edit:'Edit', symbols:'Symbols', definition:'Definition', references:'References', buffers:'Check editor buffers', tools:'Check available tools', wiki:'Knowledge search', wikiCtx:'Open knowledge article', catalog:'Catalog search', catalogGet:'Open catalog entry', review:'Ask for review:', refused:'refused', failed:'failed', timeout:'timed out', cancelled:'cancelled', matches:'matches', noMatches:'no matches', entries:'entries', saved:'saved', unchanged:'no change', created:'created', exit:'exit', outputLines:'output lines', truncated:'truncated', of:'of', trace:'Work log', steps:'steps', step:'step', receipt:'Task receipt', thinking:'Model is thinking', notice:'Note'},
-  ru: {read:'Читаю', lines:'строки', list:'Смотрю папку', search:'Ищу', in:'в', run:'Выполняю', write:'Записываю', edit:'Правлю', symbols:'Символы', definition:'Определение', references:'Ссылки', buffers:'Проверяю буферы редактора', tools:'Проверяю доступные инструменты', wiki:'Ищу в базе знаний', wikiCtx:'Открываю статью базы знаний', catalog:'Ищу в каталоге', catalogGet:'Открываю запись каталога', review:'Прошу ревью:', refused:'отклонено', failed:'ошибка', timeout:'тайм-аут', cancelled:'отменено', matches:'совпадений', noMatches:'ничего не найдено', entries:'элементов', saved:'сохранено', unchanged:'без изменений', created:'создан', exit:'код', outputLines:'строк вывода', truncated:'обрезано', of:'из', trace:'Ход работы', steps:'шагов', step:'шаг', receipt:'Квитанция задачи', thinking:'Модель думает', notice:'Заметка'}
+  en: {read:'Read', lines:'lines', list:'List', search:'Search', in:'in', run:'Run', write:'Write', edit:'Edit', symbols:'Symbols', definition:'Definition', references:'References', buffers:'Check editor buffers', tools:'Check available tools', wiki:'Knowledge search', wikiCtx:'Open knowledge article', catalog:'Catalog search', catalogGet:'Open catalog entry', browser:'Browser', review:'Ask for review:', refused:'refused', failed:'failed', timeout:'timed out', cancelled:'cancelled', matches:'matches', noMatches:'no matches', entries:'entries', saved:'saved', unchanged:'no change', created:'created', exit:'exit', outputLines:'output lines', truncated:'truncated', of:'of', trace:'Work log', steps:'steps', step:'step', receipt:'Task receipt', thinking:'Model is thinking', notice:'Note'},
+  ru: {read:'Читаю', lines:'строки', list:'Смотрю папку', search:'Ищу', in:'в', run:'Выполняю', write:'Записываю', edit:'Правлю', symbols:'Символы', definition:'Определение', references:'Ссылки', buffers:'Проверяю буферы редактора', tools:'Проверяю доступные инструменты', wiki:'Ищу в базе знаний', wikiCtx:'Открываю статью базы знаний', catalog:'Ищу в каталоге', catalogGet:'Открываю запись каталога', browser:'Браузер', review:'Прошу ревью:', refused:'отклонено', failed:'ошибка', timeout:'тайм-аут', cancelled:'отменено', matches:'совпадений', noMatches:'ничего не найдено', entries:'элементов', saved:'сохранено', unchanged:'без изменений', created:'создан', exit:'код', outputLines:'строк вывода', truncated:'обрезано', of:'из', trace:'Ход работы', steps:'шагов', step:'шаг', receipt:'Квитанция задачи', thinking:'Модель думает', notice:'Заметка'}
 };
 const copy = locale => COPY[locale === 'ru' ? 'ru' : 'en'];
 const FORMS = {
@@ -58,6 +58,7 @@ function actionView(action = {}, locale = 'en') {
     case 'catalog_search': return {icon:'📚', title:c.catalog, target:'«' + oneLine(action.query, 120) + '»'};
     case 'catalog_get': return {icon:'📚', title:c.catalogGet, target:oneLine(action.slug, 120)};
     case 'agent_review': return {icon:'👥', title:c.review, target:oneLine(action.agent, 40)};
+    case 'browser': return {icon:'🌐', title:c.browser, target:oneLine(action.url || action.ref || action.action, 300)};
     default: return {icon:'•', title:oneLine(action.tool, 60) || '?', target:p};
   }
 }
@@ -104,6 +105,11 @@ function resultView(action = {}, result = {}, locale = 'en') {
     }
     case 'write_file': case 'replace_in_file':
       return {ok:true, text:result.unchanged ? c.unchanged : result.created ? c.created : c.saved, output:excerpt([result.lint_feedback, result.diagnostics_feedback].filter(Boolean).join('\n'), {maxLines:12})};
+    case 'browser': {
+      const nodes = Array.isArray(result.nodes) ? result.nodes.length : 0;
+      const what = result.action === 'open' ? (result.title || result.url || '') : nodes ? count(nodes, 'entries', locale) : '';
+      return {ok:true, text:what + (result.truncated ? ' · ' + c.truncated : ''), output:''};
+    }
     default: return {ok:true, text:'', output:''};
   }
 }

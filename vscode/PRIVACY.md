@@ -246,3 +246,15 @@ Settings using autoCommit Off. Undo uses a soft reset only for the current commi
 without a containing remote-tracking branch; otherwise it attempts a revert.
 
 Local Sessions searches only the saved visible questions and answers for the current account and folder. Search text and excerpts stay in memory on this device. Starting a new local conversation archives the previous one. Explicit deletion removes the selected local session after confirmation. Pinned sessions are kept when the folder archive reaches its storage limit.
+
+## Browser tool (0.10.49)
+
+The optional browser tool is off until `tvijo.browserNodePath` names a trusted
+Node 22/24 executable and `playwright-core` 1.66.1 is installed outside the
+workspace. It runs headless Chromium in a separate worker with a temporary
+profile. Page text and element names are sent to the model only after the
+operator approves the origin; typed text is hidden from the visible work log.
+The worker refuses root, password/OTP/payment/token/file controls, uploads,
+downloads, popups, arbitrary JavaScript, other origins and existing profiles.
+Screenshots stay local and are not sent as pixels; the model receives metadata
+only. Browser approval grants no shell or file permission.

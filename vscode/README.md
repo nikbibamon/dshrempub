@@ -1,11 +1,37 @@
 <!-- changelog-latest:start (generated from CHANGELOG.md by scripts/sync-readme.cjs; edit CHANGELOG.md) -->
-## What's new in 0.10.48 — 2026-12-19 UTC (candidate)
+## What's new in 0.10.49 — 2026-12-21 UTC (local VSIX candidate)
 
-- **Open server sessions.** Use the server icon in the Tvijo chat toolbar to check HERDR and return to approved Oh My Pi jobs in RemDesk. The existing clock icon still opens local conversations.
-- **Open Inbox.** Choose RemDesk Inbox from the chat menu or Command Palette to review reports. Your browser asks for its own access. Opening either page carries no project data and submits no jobs.
+- **Optional browser tool.** Agent and Full access can open one approved web origin, take a bounded accessibility-style snapshot, click, fill, press, select, take a local screenshot and close. The same page persists across steps; refs come only from the latest snapshot. Plan, Ask and restricted modes refuse the tool before any process starts.
+- **Separate, pinned browser runtime.** `tvijo.browserNodePath` names a trusted Node 22/24; `playwright-core` 1.66.1 and Chromium are installed outside the workspace. The VSIX keeps no npm runtime dependency and never downloads a browser automatically. Empty setting disables the tool; root hosts are refused.
+- **Bounded and private.** Public HTTPS and loopback HTTP ports 1024–65535 only; one origin per session; other origins, redirects, secrets, uploads, downloads, popups and arbitrary JavaScript are refused. Typed text is hidden from the work log; screenshots stay local and only metadata reaches the model. A crashed or idle browser is closed and never replayed automatically.
 
 Earlier versions: the **Changelog** tab.
 <!-- changelog-latest:end -->
+
+## Optional browser tool (0.10.49)
+
+The Agent can open one approved web origin and interact with it when a trusted
+Node 22/24 and Playwright are installed outside the workspace. The VSIX ships no
+npm runtime dependency and never downloads a browser by itself.
+
+```bash
+# once, on the extension host (not in the project)
+D="$HOME/.tvijo/browser/1.66.1"
+npm install --prefix "$D" --ignore-scripts --no-save playwright-core@1.66.1
+node "$D/node_modules/playwright-core/cli.js" install chromium --only-shell
+```
+
+Then set the machine setting `tvijo.browserNodePath` to the absolute Node
+executable (for example `/usr/bin/node` or `C:\Program Files\nodejs\node.exe`).
+Empty disables the tool. Root extension hosts are refused. Remote SSH runs the
+browser on the remote host; web-only VS Code is unsupported.
+
+The tool allows public HTTPS and loopback HTTP ports 1024–65535, one origin per
+session. It refuses password, OTP, payment, token and file controls, uploads,
+downloads, popups, arbitrary JavaScript and other origins. Plan, Ask and
+restricted modes never start it. Typed text is hidden from the work log;
+screenshots stay local and the model receives metadata, not pixels.
+
 
 ## Native code navigation and learning guide (since 0.10.14)
 
@@ -60,7 +86,7 @@ Choose **Configuration file example** in the help section or run **Tvijo: Open c
 
 # Tvijo DSHREM for VS Code
 
-Version 0.10.48. A project-scoped chat, bounded agent and coding-review client for the
+Version 0.10.49. A project-scoped chat, bounded agent and coding-review client for the
 Tvijo service (dsh.tvijo.com). Every task has a spending ceiling; provider credentials
 stay on the service unless you explicitly connect your own provider (BYOK).
 

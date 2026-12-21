@@ -2,7 +2,7 @@
   "name": "tvijo-dshrem",
   "displayName": "Tvijo DSHREM",
   "description": "Managed coding and bounded reviews for shared projects with a per-task spending cap. Provider API credentials remain on the service.",
-  "version": "0.10.48",
+  "version": "0.10.49",
   "icon": "media/tvijo.png",
   "keywords": ["tvijo", "coding", "agent", "workspace", "review"],
   "repository": {
@@ -832,6 +832,12 @@
           "default": false,
           "scope": "machine",
           "markdownDescription": "%tvijo.allowRootExtraAccess.description%"
+        },
+        "tvijo.browserNodePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "%tvijo.browserNodePath.description%"
         },
         "tvijo.sessionArchive.autoSync": {
           "type": "boolean",

@@ -540,14 +540,14 @@ async function replaceInFile(root, action, confirm, applyWrite, beforeWrite) {
   return { ok: true, path: action.path, bytes: Buffer.byteLength(content, 'utf8') };
 }
 
-function createTools({ root, confirmRun, confirmWrite, applyWrite, beforeWrite = () => {}, guard = async () => {}, signal, onCommandLifecycle = () => {}, rgPath = null, planInspect = null, codeIntelligence = null, allowShell = false, extraAccess = false, agentReview = null, reviewEnabled = false, knowledge = null, isPrivileged = isRootHost, hostRead = false }) {
+function createTools({ root, confirmRun, confirmWrite, applyWrite, beforeWrite = () => {}, guard = async () => {}, signal, onCommandLifecycle = () => {}, rgPath = null, planInspect = null, codeIntelligence = null, allowShell = false, extraAccess = false, agentReview = null, reviewEnabled = false, knowledge = null, browser = null, isPrivileged = isRootHost, hostRead = false }) {
   const hostReads = context => !context.planMode && (typeof hostRead === 'function' ? !!hostRead() : !!hostRead);
   return {
     root,
     async execute(action, context = {}) {
       await guard();
       if (!action || typeof action.tool !== 'string') throw new Error('A tool name is required.');
-      if (context.planMode && ['write_file', 'replace_in_file', 'run_command', 'agent_review'].includes(action.tool)) return { ok: false, refused: true, reason: 'plan_mode' };
+      if (context.planMode && ['write_file', 'replace_in_file', 'run_command', 'agent_review', 'browser'].includes(action.tool)) return { ok: false, refused: true, reason: 'plan_mode' };
       const requestedExtra = !context.planMode && (typeof extraAccess === 'function' ? !!extraAccess() : !!extraAccess);
       if (requestedExtra) assertExtraHost(isPrivileged);
       switch (action.tool) {
@@ -555,7 +555,7 @@ function createTools({ root, confirmRun, confirmWrite, applyWrite, beforeWrite =
           const extra = !context.planMode && (typeof extraAccess === 'function' ? !!extraAccess() : !!extraAccess);
           const shell = typeof allowShell === 'function' ? allowShell() : allowShell;
           const canReview = !context.planMode && !!agentReview && (extra || reviewEnabled === true);
-          const value = {ok:true, mode:context.planMode ? 'plan' : extra ? 'extra' : shell ? 'full' : 'agent', run_command:!context.planMode, host_shell:extra && process.platform !== 'win32', shell_syntax:process.platform === 'win32' || context.planMode ? 'literal' : extra ? 'posix' : shell ? 'literal_chains' : 'literal', editor_file_scope:root, host_read:hostReads(context) ? 'absolute and ~ paths outside the project are readable (list_dir, read_file, search); writes stay in the project' : false, ...(extra ? {host:{hostname:os.hostname(), platform:process.platform, user:(() => { try { return os.userInfo().username; } catch { return null; } })(), home:os.homedir()}} : {}), review:canReview, copilot:'Use @tvijo or #tvijo from Copilot Chat; outbound Copilot review is not implemented.'};
+          const value = {ok:true, mode:context.planMode ? 'plan' : extra ? 'extra' : shell ? 'full' : 'agent', run_command:!context.planMode, host_shell:extra && process.platform !== 'win32', shell_syntax:process.platform === 'win32' || context.planMode ? 'literal' : extra ? 'posix' : shell ? 'literal_chains' : 'literal', editor_file_scope:root, host_read:hostReads(context) ? 'absolute and ~ paths outside the project are readable (list_dir, read_file, search); writes stay in the project' : false, ...(extra ? {host:{hostname:os.hostname(), platform:process.platform, user:(() => { try { return os.userInfo().username; } catch { return null; } })(), home:os.homedir()}} : {}), browser: browser ? browser.status() : null, review:canReview, copilot:'Use @tvijo or #tvijo from Copilot Chat; outbound Copilot review is not implemented.'};
           if (canReview) value.agents = await agentReview.status();
           await guard(); return value;
         }
@@ -586,6 +586,11 @@ function createTools({ root, confirmRun, confirmWrite, applyWrite, beforeWrite =
         }
         case 'write_file': return await writeFile(root, action, confirmWrite, applyWrite, beforeWrite, 'write_file');
         case 'replace_in_file': return await replaceInFile(root, action, confirmWrite, applyWrite, beforeWrite);
+        case 'browser': {
+          if (!browser) return {ok:false,refused:true,reason:'browser_unavailable'};
+          const value = await browser.execute(action, context);
+          await guard(); return value;
+        }
         case 'run_command': await guard(); return await runCommand(root, action, confirmRun, { signal:context.signal || signal, onLifecycle:onCommandLifecycle, guard, allowShell, extraAccess, isPrivileged });
         default: throw new Error('Unknown tool: ' + action.tool);
       }

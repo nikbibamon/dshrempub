@@ -42,6 +42,7 @@ const conversationBranch = require('./lib/conversation-branch');
 const { createConversations, PAGE_SIZE } = require('./lib/conversations');
 const { customizationState, sessionCopy } = require('./lib/session-view');
 const { createTools, findRipgrep, safePath, autoCommand, analyzeCommand, assertWriteSnapshot } = require('./lib/local-tools');
+const { createBrowserTool } = require('./lib/browser-tool');
 const diagnosticsFeedback = require('./lib/diagnostics-feedback');
 const { createMetrics } = require('./lib/metrics');
 const dataPrivacy = require('./lib/data-privacy');
@@ -1193,6 +1194,7 @@ function activate(context) {
     if (!planMode) { await fullAccess.ensureDefault(folder); ensureIdle(); }
     let fullGrant = planMode ? null : fullAccess.capture(folder);
     let verifyAgentSavedFiles = () => {};
+    let browserTool = null;
     let imageModel = () => 'ds41f';
     const imageGuard = () => assertImageRoute(image, auth, imageModel(), orchestration.enabled() && !fullGrant?.extra);
     const guard = async() => {
@@ -1331,8 +1333,29 @@ function activate(context) {
       const checkpointWrite = file => captureRewind({root:folder.uri.fsPath, runId:rewindRunId, step:rewindStep, model:agentModel, title:goal, files:[file]});
       const commandSession = mapSession(auth);
       const reviewer = createAgentReview({root:folder.uri.fsPath,guard,signal:abort.signal,enabled:!!fullGrant?.reviews,claudeEnabled:config.get('agentReview.claudeEnabled',false),maxCalls:2});
+      browserTool = createBrowserTool({
+        root: folder.uri.fsPath, nodePath: config.get('browserNodePath',''), signal: abort.signal,
+        playwrightPath: process.env.TVIJO_PLAYWRIGHT_CORE || '', guard: toolGuard,
+        autonomous: () => !!fullGrant,
+        confirm: async info => {
+          if (planMode) return false;
+          await awaitPermissionDecision();
+          if (fullGrant && info.kind !== 'screenshot') return true;
+          const origin = info.origin || info.url || '';
+          const title = info.kind === 'open'
+            ? L('Allow the agent to open '+origin+' in a browser?','Разрешить агенту открыть '+origin+' в браузере?')
+            : info.kind === 'screenshot'
+              ? L('Allow the agent to take a screenshot?','Разрешить агенту сделать снимок страницы?')
+              : L('Allow the agent to '+info.kind+' on the open page?','Разрешить агенту действие '+info.kind+' на открытой странице?');
+          const detail = L('The page text will be sent to the model. The browser uses a separate temporary profile and refuses secrets, uploads and other origins.','Текст страницы будет отправлен модели. Браузер использует отдельный временный профиль и отклоняет секреты, загрузки и другие origin.');
+          const allow = L('Allow','Разрешить');
+          const choice = await vscode.window.showWarningMessage(title+'\n'+detail, { modal:true }, allow, L('Cancel','Отмена'));
+          await guard();
+          return choice === allow;
+        }
+      });
       const tools = createTools({
-        root: folder.uri.fsPath, rgPath: findRipgrep(vscode.env.appRoot), allowShell: () => !!fullGrant, extraAccess: !!fullGrant?.extra, isPrivileged: hostPrivileged, hostRead: !!fullGrant?.extra, agentReview:reviewer, reviewEnabled:!!fullGrant?.reviews,
+        root: folder.uri.fsPath, rgPath: findRipgrep(vscode.env.appRoot), allowShell: () => !!fullGrant, extraAccess: !!fullGrant?.extra, isPrivileged: hostPrivileged, hostRead: !!fullGrant?.extra, agentReview:reviewer, reviewEnabled:!!fullGrant?.reviews, browser:browserTool,
         knowledge:require('./lib/knowledge-client').createKnowledgeTool({api,token:auth.access_token,guard}),
         codeIntelligence:(action,{signal}) => codeIntelligence.inspect({vscode,root:folder.uri.fsPath,action,guard,signal}),
         planInspect:(operation,{signal}) => planInspection.inspect({vscode,root:folder.uri.fsPath,operation,guard,signal}), guard:toolGuard, signal:abort.signal,
@@ -1665,6 +1688,7 @@ function activate(context) {
       lastError = { text: localizedMessage(error,true,runLocale), action: typeof error?.code === 'string' && error.code.startsWith('context_budget') ? 'context' : null };
       throw error;
     } finally {
+      try { await browserTool?.close(); } catch { /* The run outcome is already recorded. */ }
       try { await finishConversationRun(sessionRun, sessionOutcome, sessionCommit); } catch (error) { report(error); }
       diagnosticsTracker?.dispose();
       activeJournals.delete(localAgentRunId);
