@@ -1,3 +1,9 @@
+## 0.10.50 — 2026-12-21 UTC (local VSIX candidate)
+
+- **More managed models.** Chat and Agent can request MiniMax M4, Kimi K3.1 Pro, Gemini 4 Neon, Claude Sonnet 5.5, GPT-6.2 Sol and GPT-6 Luna through the DSHREM service. `ds41f` stays on DeepInfra; the exhausted official DeepSeek key is not used by `ds41f`.
+- **Explicit routes.** Each alias is pinned to its provider and price bound on the server; unavailable or over-budget routes are refused, not silently replaced. The model menu order follows the service catalog.
+- **No automatic fallback.** A failed OpenRouter route does not switch to another provider or to your own key.
+
 ## 0.10.49 — 2026-12-21 UTC (local VSIX candidate)
 
 - **Optional browser tool.** Agent and Full access can open one approved web origin, take a bounded accessibility-style snapshot, click, fill, press, select, take a local screenshot and close. The same page persists across steps; refs come only from the latest snapshot. Plan, Ask and restricted modes refuse the tool before any process starts.

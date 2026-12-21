@@ -1,11 +1,9 @@
 <!-- changelog-latest:start (generated from CHANGELOG.md by scripts/sync-readme.cjs; edit CHANGELOG.md) -->
-## What's new in 0.10.49 — 2026-12-21 UTC (local VSIX candidate)
+## What's new in 0.10.50 — 2026-12-21 UTC (local VSIX candidate)
 
-- **Optional browser tool.** Agent and Full access can open one approved web origin, take a bounded accessibility-style snapshot, click, fill, press, select, take a local screenshot and close. The same page persists across steps; refs come only from the latest snapshot. Plan, Ask and restricted modes refuse the tool before any process starts.
-- **Separate, pinned browser runtime.** `tvijo.browserNodePath` names a trusted Node 22/24; `playwright-core` 1.66.1 and Chromium are installed outside the workspace. The VSIX keeps no npm runtime dependency and never downloads a browser automatically. Empty setting disables the tool; root hosts are refused unless browserAllowRoot is enabled.
-- **Bounded and private.** Public HTTPS and loopback HTTP ports 1024–65535 only; one origin per session; other origins, redirects, secrets, uploads, downloads, popups and arbitrary JavaScript are refused. Typed text is hidden from the work log; screenshots stay local and only metadata reaches the model. A crashed or idle browser is closed and never replayed automatically.
-- **Root opt-in.** Root extension hosts stay refused by default. The machine setting `tvijo.browserAllowRoot` enables the browser there and runs Chromium with `--no-sandbox`; use it only on a trusted personal server. Secrets, uploads, downloads, popups, arbitrary JavaScript and other origins remain refused.
-- **Own browser cache.** The worker does not inherit the editor's `XDG_CACHE_HOME` or `PLAYWRIGHT_BROWSERS_PATH`; it uses the pinned browser in the user's Playwright cache. `TVIJO_PLAYWRIGHT_BROWSERS_PATH` is the explicit override.
+- **More managed models.** Chat and Agent can request MiniMax M4, Kimi K3.1 Pro, Gemini 4 Neon, Claude Sonnet 5.5, GPT-6.2 Sol and GPT-6 Luna through the DSHREM service. `ds41f` stays on DeepInfra; the exhausted official DeepSeek key is not used by `ds41f`.
+- **Explicit routes.** Each alias is pinned to its provider and price bound on the server; unavailable or over-budget routes are refused, not silently replaced. The model menu order follows the service catalog.
+- **No automatic fallback.** A failed OpenRouter route does not switch to another provider or to your own key.
 
 Earlier versions: the **Changelog** tab.
 <!-- changelog-latest:end -->
@@ -90,7 +88,7 @@ Choose **Configuration file example** in the help section or run **Tvijo: Open c
 
 # Tvijo DSHREM for VS Code
 
-Version 0.10.49. A project-scoped chat, bounded agent and coding-review client for the
+Version 0.10.50. A project-scoped chat, bounded agent and coding-review client for the
 Tvijo service (dsh.tvijo.com). Every task has a spending ceiling; provider credentials
 stay on the service unless you explicitly connect your own provider (BYOK).
 

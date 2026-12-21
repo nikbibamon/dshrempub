@@ -543,7 +543,13 @@ function activate(context) {
     { id: 'glm53f', name: 'GLM 5.3 Flash' },
     { id: 'devstral', name: 'Devstral' },
     { id: 'haiku55', name: 'Claude Haiku 5.5' },
-    { id: 'gpt61sol', name: 'Codex GPT-6.1 Sol' }
+    { id: 'gpt61sol', name: 'Codex GPT-6.1 Sol' },
+    { id: 'minimaxm4', name: 'MiniMax M4' },
+    { id: 'kimik31', name: 'Kimi K3.1 Pro' },
+    { id: 'gemini4neon', name: 'Gemini 4 Neon' },
+    { id: 'sonnet55', name: 'Claude Sonnet 5.5' },
+    { id: 'gpt62sol', name: 'GPT-6.2 Sol' },
+    { id: 'luna', name: 'GPT-6 Luna' }
   ];
   let catalogue = { at: 0, base: '', data: [] };
   async function refreshCatalogue(auth) {

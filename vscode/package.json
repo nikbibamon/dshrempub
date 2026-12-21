@@ -2,7 +2,7 @@
   "name": "tvijo-dshrem",
   "displayName": "Tvijo DSHREM",
   "description": "Managed coding and bounded reviews for shared projects with a per-task spending cap. Provider API credentials remain on the service.",
-  "version": "0.10.49",
+  "version": "0.10.50",
   "icon": "media/tvijo.png",
   "keywords": ["tvijo", "coding", "agent", "workspace", "review"],
   "repository": {
@@ -525,6 +525,11 @@
             "devstral",
             "haiku55",
             "gpt61sol",
+            "minimaxm4",
+            "kimik31",
+            "gemini4neon",
+            "sonnet55",
+            "gpt62sol",
             "luna"
           ],
           "markdownDescription": "%tvijo.model.description%",
@@ -536,7 +541,12 @@
             "%tvijo.model.enum.4%",
             "%tvijo.model.enum.5%",
             "%tvijo.model.enum.6%",
-            "%tvijo.model.enum.7%"
+            "%tvijo.model.enum.7%",
+            "%tvijo.model.enum.8%",
+            "%tvijo.model.enum.9%",
+            "%tvijo.model.enum.10%",
+            "%tvijo.model.enum.11%",
+            "%tvijo.model.enum.12%"
           ]
         },
         "tvijo.agentMode": {
@@ -607,6 +617,11 @@
             "auto",
             "haiku55",
             "gpt61sol",
+            "minimaxm4",
+            "kimik31",
+            "gemini4neon",
+            "sonnet55",
+            "gpt62sol",
             "luna"
           ],
           "markdownDescription": "%tvijo.agentModel.description%",
@@ -618,7 +633,12 @@
             "%tvijo.agentModel.enum.4%",
             "%tvijo.agentModel.enum.5%",
             "%tvijo.agentModel.enum.6%",
-            "%tvijo.agentModel.enum.7%"
+            "%tvijo.agentModel.enum.7%",
+            "%tvijo.agentModel.enum.8%",
+            "%tvijo.agentModel.enum.9%",
+            "%tvijo.agentModel.enum.10%",
+            "%tvijo.agentModel.enum.11%",
+            "%tvijo.agentModel.enum.12%"
           ]
         },
         "tvijo.agentMaxSteps": {
