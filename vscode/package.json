@@ -2,9 +2,15 @@
   "name": "tvijo-dshrem",
   "displayName": "Tvijo DSHREM",
   "description": "Managed coding and bounded reviews for shared projects with a per-task spending cap. Provider API credentials remain on the service.",
-  "version": "0.10.50",
+  "version": "0.10.51",
   "icon": "media/tvijo.png",
-  "keywords": ["tvijo", "coding", "agent", "workspace", "review"],
+  "keywords": [
+    "tvijo",
+    "coding",
+    "agent",
+    "workspace",
+    "review"
+  ],
   "repository": {
     "type": "git",
     "url": "https://github.com/nikbibamon/dshrempub.git",
@@ -25,7 +31,9 @@
     "Other"
   ],
   "main": "./extension.js",
-  "extensionKind": ["workspace"],
+  "extensionKind": [
+    "workspace"
+  ],
   "activationEvents": [],
   "contributes": {
     "viewsContainers": {
@@ -841,8 +849,16 @@
         },
         "tvijo.agentDefaultAccess": {
           "type": "string",
-          "enum": ["ask", "full", "extra"],
-          "enumDescriptions": ["%tvijo.agentDefaultAccess.ask%", "%tvijo.agentDefaultAccess.full%", "%tvijo.agentDefaultAccess.extra%"],
+          "enum": [
+            "ask",
+            "full",
+            "extra"
+          ],
+          "enumDescriptions": [
+            "%tvijo.agentDefaultAccess.ask%",
+            "%tvijo.agentDefaultAccess.full%",
+            "%tvijo.agentDefaultAccess.extra%"
+          ],
           "default": "ask",
           "scope": "machine",
           "markdownDescription": "%tvijo.agentDefaultAccess.description%"
@@ -873,8 +889,14 @@
         },
         "tvijo.agentDetails": {
           "type": "string",
-          "enum": ["expanded", "compact"],
-          "enumDescriptions": ["%tvijo.agentDetails.expanded%", "%tvijo.agentDetails.compact%"],
+          "enum": [
+            "expanded",
+            "compact"
+          ],
+          "enumDescriptions": [
+            "%tvijo.agentDetails.expanded%",
+            "%tvijo.agentDetails.compact%"
+          ],
           "default": "expanded",
           "markdownDescription": "%tvijo.agentDetails.description%"
         }

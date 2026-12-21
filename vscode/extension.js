@@ -2667,7 +2667,7 @@ function activate(context) {
     const connections = (Array.isArray(value.connections) ? value.connections : []).filter(c => c.execution_available === true && !c.revoked_at && c.project_id === project);
     const picked = await vscode.window.showQuickPick([
       { label: 'Tvijo Managed', id: 'managed', description: 'Tvijo service credit, task limits and receipts' },
-      ...connections.map(c => ({ label: 'BYOK · ' + c.name, id: c.id, connection: c, description: 'Your provider account + separate 0.001 TT service fee; no Managed fallback' })),
+      ...connections.map(c => { const fee = Number(c.service_fee_micro_tvijo ?? 1000) / 1000000; return { label: 'BYOK · ' + c.name, id: c.id, connection: c, description: (c.provider || 'provider') + ' · ' + (c.model || c.model_id || 'model') + (c.key_last4 ? ' · key …' + c.key_last4 : '') + ' · your provider account + separate ' + fee + ' TT service fee; no Managed fallback' }; }),
       { label: 'Manage provider keys in the browser', id: 'manage', description: value.byok?.available === true ? 'Project-scoped encrypted storage; account owner required' : 'BYOK execution unavailable until customer validation; stored key is not proof' },
       { label: 'Read connection and data-processing guide', id: 'guide', description: 'Server-held encrypted custody, separate payer, supported provider' }
     ], { title: 'Tvijo project payer · ' + (byokSelection.get(auth,project) ? 'BYOK' : 'Managed') });
@@ -2678,12 +2678,12 @@ function activate(context) {
     const cap = await vscode.window.showInputBox({ title:'Customer provider task limit (USD)', prompt:'Your own provider account is billed separately. No Managed fallback. This limit covers Tvijo requests, not other uses of the provider key.', value:picked.connection.max_task_provider_usd, ignoreFocusOut:true });
     if (cap === undefined || !await isCurrentAuth(auth)) return;
     customerConnection.providerCap(cap);
-    const choice = {id:picked.connection.id,epoch:picked.connection.epoch,max_provider_usd:cap};
+    const choice = {id:picked.connection.id,epoch:picked.connection.epoch,max_provider_usd:cap,service_fee_micro_tvijo:Number(picked.connection.service_fee_micro_tvijo ?? 1000)};
     const fresh = await client().request('/projects/' + encodeURIComponent(project) + '/byok', { token:auth.access_token });
     if (!await isCurrentAuth(auth)) return;
     customerConnection.validateConnection(fresh,choice,project);
     byokSelection.select(auth,project,choice);
-    await postChatState('BYOK selected: customer provider account, separate 0.001 TT service fee, no Managed fallback.');
+    await postChatState('BYOK selected: ' + picked.connection.provider + ' · ' + (picked.connection.model || picked.connection.model_id) + ', customer provider account, separate ' + (Number(picked.connection.service_fee_micro_tvijo ?? 1000) / 1000000) + ' TT service fee, no Managed fallback.');
   });
   async function confirmByok(auth,project,choice,quote) {
     await customerConnection.confirmQuote({quote,choice,project,

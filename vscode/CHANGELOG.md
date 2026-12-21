@@ -1,3 +1,8 @@
+## 0.10.51 — 2026-12-21 UTC (local VSIX candidate)
+
+- **BYOK payer shows its route.** The connection picker now shows the provider, model alias and key last4, so OpenRouter and DeepInfra connections are distinguishable before selection.
+- **Admin BYOK fee is zero.** A verified administrator sees 0 TT service fee for BYOK; the quote carries ceiling 0 and the task receipt debits 0 TT. Provider spend remains on the administrator's own provider account, and provider daily caps still apply.
+
 ## 0.10.50 — 2026-12-21 UTC (local VSIX candidate)
 
 - **More managed models.** Chat and Agent can request MiniMax M4, Kimi K3.1 Pro, Gemini 4 Neon, Claude Sonnet 5.5, GPT-6.2 Sol and GPT-6 Luna through the DSHREM service. `ds41f` stays on DeepInfra; the exhausted official DeepSeek key is not used by `ds41f`.

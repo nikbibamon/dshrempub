@@ -1,9 +1,8 @@
 <!-- changelog-latest:start (generated from CHANGELOG.md by scripts/sync-readme.cjs; edit CHANGELOG.md) -->
-## What's new in 0.10.50 — 2026-12-21 UTC (local VSIX candidate)
+## What's new in 0.10.51 — 2026-12-21 UTC (local VSIX candidate)
 
-- **More managed models.** Chat and Agent can request MiniMax M4, Kimi K3.1 Pro, Gemini 4 Neon, Claude Sonnet 5.5, GPT-6.2 Sol and GPT-6 Luna through the DSHREM service. `ds41f` stays on DeepInfra; the exhausted official DeepSeek key is not used by `ds41f`.
-- **Explicit routes.** Each alias is pinned to its provider and price bound on the server; unavailable or over-budget routes are refused, not silently replaced. The model menu order follows the service catalog.
-- **No automatic fallback.** A failed OpenRouter route does not switch to another provider or to your own key.
+- **BYOK payer shows its route.** The connection picker now shows the provider, model alias and key last4, so OpenRouter and DeepInfra connections are distinguishable before selection.
+- **Admin BYOK fee is zero.** A verified administrator sees 0 TT service fee for BYOK; the quote carries ceiling 0 and the task receipt debits 0 TT. Provider spend remains on the administrator's own provider account, and provider daily caps still apply.
 
 Earlier versions: the **Changelog** tab.
 <!-- changelog-latest:end -->
@@ -88,7 +87,7 @@ Choose **Configuration file example** in the help section or run **Tvijo: Open c
 
 # Tvijo DSHREM for VS Code
 
-Version 0.10.50. A project-scoped chat, bounded agent and coding-review client for the
+Version 0.10.51. A project-scoped chat, bounded agent and coding-review client for the
 Tvijo service (dsh.tvijo.com). Every task has a spending ceiling; provider credentials
 stay on the service unless you explicitly connect your own provider (BYOK).
 
