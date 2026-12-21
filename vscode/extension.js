@@ -1336,6 +1336,7 @@ function activate(context) {
       browserTool = createBrowserTool({
         root: folder.uri.fsPath, nodePath: config.get('browserNodePath',''), signal: abort.signal,
         playwrightPath: process.env.TVIJO_PLAYWRIGHT_CORE || '', guard: toolGuard,
+        allowRoot: config.get('browserAllowRoot', false) === true,
         autonomous: () => !!fullGrant,
         confirm: async info => {
           if (planMode) return false;

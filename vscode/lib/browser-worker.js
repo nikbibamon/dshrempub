@@ -14,6 +14,12 @@ const LAUNCH_ARGS = [
   '--disable-default-apps', '--disable-sync', '--disable-extensions', '--mute-audio',
   '--no-first-run', '--no-default-browser-check', '--password-store=basic', '--use-mock-keychain'
 ];
+// Root cannot use Chromium's setuid sandbox. This path is only reachable when
+// the operator explicitly enables tvijo.browserAllowRoot.
+function launchArgs(source = process) {
+  const root = typeof source.getuid === 'function' && source.getuid() === 0;
+  return root ? [...LAUNCH_ARGS, '--no-sandbox'] : [...LAUNCH_ARGS];
+}
 const SECRET = /(?:^|[^a-z])(pass(?:word)?|otp|one[-_ ]?time|token|secret|card|cvv|cvc|iban|routing|ssn|social[-_ ]?security)(?:$|[^a-z])/i;
 const MAX_SCAN = 2000;
 const MAX_SCREENSHOT = 2 * 1024 * 1024;
@@ -40,7 +46,7 @@ function isSecretField(descriptor) {
 async function launch() {
   if (state.browser) return;
   const { chromium } = state.playwright;
-  state.browser = await chromium.launch({ headless: true, args: LAUNCH_ARGS, timeout: 15000 });
+  state.browser = await chromium.launch({ headless: true, args: launchArgs(), timeout: 15000 });
   state.context = await state.browser.newContext({
     viewport: { width: 1280, height: 800 }, serviceWorkers: 'block',
     acceptDownloads: false, ignoreHTTPSErrors: false, javaScriptEnabled: true
@@ -246,4 +252,4 @@ function scanPage(maxScan) {
   return { url: location.href, title: document.title, nodes, truncated: scanned >= maxScan };
 }
 
-module.exports = { state, scanPage, SECRET, LAUNCH_ARGS, MAX_SCREENSHOT };
+module.exports = { state, scanPage, SECRET, LAUNCH_ARGS, launchArgs, MAX_SCREENSHOT };

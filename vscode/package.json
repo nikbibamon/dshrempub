@@ -839,6 +839,12 @@
           "scope": "machine",
           "markdownDescription": "%tvijo.browserNodePath.description%"
         },
+        "tvijo.browserAllowRoot": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "markdownDescription": "%tvijo.browserAllowRoot.description%"
+        },
         "tvijo.sessionArchive.autoSync": {
           "type": "boolean",
           "default": false,

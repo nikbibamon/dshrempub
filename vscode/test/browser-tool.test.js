@@ -136,3 +136,13 @@ test('browser tool refuses a root extension host by default', { skip: process.ge
   const tool = createBrowserTool({ nodePath: process.execPath, playwrightPath: '/tmp/none', confirm: async () => true });
   assert.deepEqual(tool.status(), { available: false, reason: 'root_host', node: false, playwright: false });
 });
+
+test('root opt-in exposes the browser and adds --no-sandbox only there', async () => {
+  const { launchArgs } = require('../lib/browser-worker');
+  assert.equal(launchArgs({ getuid: () => 0 }).includes('--no-sandbox'), true);
+  assert.equal(launchArgs({ getuid: () => 1000 }).includes('--no-sandbox'), false);
+  const playwright = await fakePackage();
+  const tool = createBrowserTool({ nodePath: process.execPath, playwrightPath: playwright, allowRoot: true, confirm: async () => true });
+  assert.equal(tool.status().available, true);
+  assert.equal(tool.status().reason, null);
+});

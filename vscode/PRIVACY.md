@@ -254,7 +254,9 @@ Node 22/24 executable and `playwright-core` 1.66.1 is installed outside the
 workspace. It runs headless Chromium in a separate worker with a temporary
 profile. Page text and element names are sent to the model only after the
 operator approves the origin; typed text is hidden from the visible work log.
-The worker refuses root, password/OTP/payment/token/file controls, uploads,
+The worker refuses root unless `tvijo.browserAllowRoot` is explicitly enabled
+(then Chromium uses `--no-sandbox`), and always refuses password/OTP/payment/
+token/file controls, uploads,
 downloads, popups, arbitrary JavaScript, other origins and existing profiles.
 Screenshots stay local and are not sent as pixels; the model receives metadata
 only. Browser approval grants no shell or file permission.

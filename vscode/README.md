@@ -2,8 +2,9 @@
 ## What's new in 0.10.49 — 2026-12-21 UTC (local VSIX candidate)
 
 - **Optional browser tool.** Agent and Full access can open one approved web origin, take a bounded accessibility-style snapshot, click, fill, press, select, take a local screenshot and close. The same page persists across steps; refs come only from the latest snapshot. Plan, Ask and restricted modes refuse the tool before any process starts.
-- **Separate, pinned browser runtime.** `tvijo.browserNodePath` names a trusted Node 22/24; `playwright-core` 1.66.1 and Chromium are installed outside the workspace. The VSIX keeps no npm runtime dependency and never downloads a browser automatically. Empty setting disables the tool; root hosts are refused.
+- **Separate, pinned browser runtime.** `tvijo.browserNodePath` names a trusted Node 22/24; `playwright-core` 1.66.1 and Chromium are installed outside the workspace. The VSIX keeps no npm runtime dependency and never downloads a browser automatically. Empty setting disables the tool; root hosts are refused unless browserAllowRoot is enabled.
 - **Bounded and private.** Public HTTPS and loopback HTTP ports 1024–65535 only; one origin per session; other origins, redirects, secrets, uploads, downloads, popups and arbitrary JavaScript are refused. Typed text is hidden from the work log; screenshots stay local and only metadata reaches the model. A crashed or idle browser is closed and never replayed automatically.
+- **Root opt-in.** Root extension hosts stay refused by default. The machine setting `tvijo.browserAllowRoot` enables the browser there and runs Chromium with `--no-sandbox`; use it only on a trusted personal server. Secrets, uploads, downloads, popups, arbitrary JavaScript and other origins remain refused.
 
 Earlier versions: the **Changelog** tab.
 <!-- changelog-latest:end -->
@@ -23,8 +24,10 @@ node "$D/node_modules/playwright-core/cli.js" install chromium --only-shell
 
 Then set the machine setting `tvijo.browserNodePath` to the absolute Node
 executable (for example `/usr/bin/node` or `C:\Program Files\nodejs\node.exe`).
-Empty disables the tool. Root extension hosts are refused. Remote SSH runs the
-browser on the remote host; web-only VS Code is unsupported.
+Empty disables the tool. Root extension hosts are refused by default; set
+`tvijo.browserAllowRoot` to true only on a trusted machine, where Chromium runs
+with `--no-sandbox` and the page is not isolated from the root account. Remote
+SSH runs the browser on the remote host; web-only VS Code is unsupported.
 
 The tool allows public HTTPS and loopback HTTP ports 1024–65535, one origin per
 session. It refuses password, OTP, payment, token and file controls, uploads,
