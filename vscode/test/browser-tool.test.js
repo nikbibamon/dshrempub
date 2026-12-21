@@ -146,3 +146,17 @@ test('root opt-in exposes the browser and adds --no-sandbox only there', async (
   assert.equal(tool.status().available, true);
   assert.equal(tool.status().reason, null);
 });
+
+test('browser worker does not inherit an unrelated Playwright browser cache', () => {
+  const { cleanEnv } = require('../lib/browser-tool');
+  assert.equal(cleanEnv({ PLAYWRIGHT_BROWSERS_PATH: '/agent/cache' }).PLAYWRIGHT_BROWSERS_PATH, undefined);
+  assert.equal(cleanEnv({ TVIJO_PLAYWRIGHT_BROWSERS_PATH: '/tvijo/cache' }).PLAYWRIGHT_BROWSERS_PATH, '/tvijo/cache');
+});
+
+test('browser worker ignores inherited editor cache variables', () => {
+  const { cleanEnv } = require('../lib/browser-tool');
+  const env = cleanEnv({ XDG_CACHE_HOME: '/agent/xdg', PLAYWRIGHT_BROWSERS_PATH: '/agent/pw', HOME: '/root' });
+  assert.equal(env.XDG_CACHE_HOME, undefined);
+  assert.equal(env.PLAYWRIGHT_BROWSERS_PATH, undefined);
+  assert.equal(env.HOME, '/root');
+});

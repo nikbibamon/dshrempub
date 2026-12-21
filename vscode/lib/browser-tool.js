@@ -19,9 +19,12 @@ const WORKER = path.join(__dirname, 'browser-worker.js');
 
 function cleanEnv(source = process.env) {
   const env = {};
-  for (const key of ['PATH', 'HOME', 'USERPROFILE', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'TEMP', 'TMP', 'SYSTEMROOT', 'WINDIR', 'XDG_CACHE_HOME', 'PLAYWRIGHT_BROWSERS_PATH']) {
+  for (const key of ['PATH', 'HOME', 'USERPROFILE', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'TEMP', 'TMP', 'SYSTEMROOT', 'WINDIR']) {
     if (typeof source[key] === 'string') env[key] = source[key];
   }
+  // Do not inherit an editor/agent PLAYWRIGHT_BROWSERS_PATH: it often points at
+  // a cache without the pinned browser. An explicit Tvijo override still works.
+  if (typeof source.TVIJO_PLAYWRIGHT_BROWSERS_PATH === 'string') env.PLAYWRIGHT_BROWSERS_PATH = source.TVIJO_PLAYWRIGHT_BROWSERS_PATH;
   return env;
 }
 

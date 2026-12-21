@@ -4,6 +4,7 @@
 - **Separate, pinned browser runtime.** `tvijo.browserNodePath` names a trusted Node 22/24; `playwright-core` 1.66.1 and Chromium are installed outside the workspace. The VSIX keeps no npm runtime dependency and never downloads a browser automatically. Empty setting disables the tool; root hosts are refused unless browserAllowRoot is enabled.
 - **Bounded and private.** Public HTTPS and loopback HTTP ports 1024–65535 only; one origin per session; other origins, redirects, secrets, uploads, downloads, popups and arbitrary JavaScript are refused. Typed text is hidden from the work log; screenshots stay local and only metadata reaches the model. A crashed or idle browser is closed and never replayed automatically.
 - **Root opt-in.** Root extension hosts stay refused by default. The machine setting `tvijo.browserAllowRoot` enables the browser there and runs Chromium with `--no-sandbox`; use it only on a trusted personal server. Secrets, uploads, downloads, popups, arbitrary JavaScript and other origins remain refused.
+- **Own browser cache.** The worker does not inherit the editor's `XDG_CACHE_HOME` or `PLAYWRIGHT_BROWSERS_PATH`; it uses the pinned browser in the user's Playwright cache. `TVIJO_PLAYWRIGHT_BROWSERS_PATH` is the explicit override.
 
 ## 0.10.48 — 2026-12-19 UTC (candidate)
 
