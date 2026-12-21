@@ -1,0 +1,17 @@
+{
+  "name":"tvijo-personal","displayName":"TVIJO Personal","version":"0.1.0","publisher":"tvijo",
+  "description":"Ask OpenAI or DeepSeek using your own key. Review selected code before sending.",
+  "repository":{"type":"git","url":"https://github.com/nikbibamon/dshrempub.git","directory":"vscode-personal"},
+  "license":"UNLICENSED","icon":"tvijo.png","engines":{"vscode":"^1.96.0"},"extensionKind":["ui"],
+  "categories":["Other"],"capabilities":{"untrustedWorkspaces":{"supported":false}},
+  "main":"./extension.js",
+  "contributes":{
+    "commands":[
+      {"command":"tvijoPersonal.connect","title":"TVIJO Personal: Connect Provider"},
+      {"command":"tvijoPersonal.ask","title":"TVIJO Personal: Ask"},
+      {"command":"tvijoPersonal.review","title":"TVIJO Personal: Review Selection"},
+      {"command":"tvijoPersonal.forget","title":"TVIJO Personal: Forget Provider Key"}
+    ],
+    "menus":{"editor/context":[{"command":"tvijoPersonal.review","when":"editorHasSelection && isWorkspaceTrusted","group":"1_modification"}]}
+  }
+}

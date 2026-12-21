@@ -1,3 +1,10 @@
+## TVIJO Personal 0.1.0 · 2026-12-21 · independent preview
+
+The companion in `vscode-personal/` sends an explicitly reviewed prompt or
+selection directly to the customer's chosen OpenAI or DeepSeek account. Keys
+use VS Code SecretStorage. There is no managed fallback. Existing Tvijo DSHREM
+installations and their billing options remain unchanged.
+
 ## 0.10.28 — 2026-10-31 (prepared candidate)
 
 - **Readable agent progress.** Resize or collapse the agent log, and expand individual steps. The preferred height and collapsed state survive webview reloads; the visible height and keyboard controls respect the current viewport. Reloading a destroyed view does not restore the prior run's log.
