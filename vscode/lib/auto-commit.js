@@ -28,6 +28,18 @@ function runGit(start,args,{input,index,timeoutMs=start.timeoutMs||120000,signal
 }
 const output=r=>r.stdout.toString('utf8').trim();
 async function git(start,args,options){const r=await runGit(start,args,options);if(!r.ok)throw Object.assign(Error(clean(r.stderr.toString('utf8')).slice(0,2000)||'Git failed'),{reason:r.timedOut?'hook_timeout':'git_failed'});return r;}
+function lineStats(buffer) {
+  const rows = buffer.toString('utf8').split('\0');
+  if (rows.pop() !== '' || !rows.length) return undefined;
+  let added = 0, removed = 0;
+  for (const row of rows) {
+    const match = /^(\d+)\t(\d+)\t[\s\S]+$/.exec(row);
+    if (!match) return undefined;
+    added += Number(match[1]);
+    removed += Number(match[2]);
+  }
+  return Number.isSafeInteger(added) && Number.isSafeInteger(removed) ? { added, removed } : undefined;
+}
 function entries(buffer){return buffer.toString('utf8').split('\0').filter(Boolean).map(row=>{const tab=row.indexOf('\t');const [mode,oid,stage]=row.slice(0,tab).split(' ');return {mode,oid,stage,path:row.slice(tab+1)};});}
 async function headEntry(start,relative,revision=start.head){const r=await git(start,['ls-tree','-z',revision,'--',relative]);const row=entries(r.stdout)[0];return row?{mode:row.mode,oid:row.stage,path:row.path}:null;}
 async function indexEntries(start,relative,index){return entries((await git(start,['ls-files','--stage','-z','--',relative],{index})).stdout);}
@@ -214,6 +226,10 @@ async function commitTask({start,writes=[],result,aborted=false,signal,events=[]
    if(!stillProven())return identityFailure(response,[hash,output(await git(start,['rev-parse','HEAD'])),start.head]);
    const reconciled=await reconcileIndex(start,actual,stillProven);record.skipped.push(...reconciled.skipped);
   }catch(error){if(error.reason==='commit_identity_unproven')return identityFailure(response,[hash,output(await git(start,['rev-parse','HEAD'])),start.head]);record.indexWarning=true;}
+  if (stillProven() && !record.indexWarning) {
+   try { record.stats = lineStats((await git(start, ['diff-tree', '-r', '--no-commit-id', '--no-renames', '--numstat', '-z', parent, hash])).stdout); } catch { /* Unavailable statistics stay hidden. */ }
+   if (!stillProven()) delete record.stats;
+  }
   record.cancelledAfterCommit=cancelled();return record;
  }catch(error){return {...response,reason:error.reason||'git_failed'};}
  finally{if(temp)for(const name of ['index.lock','index','message'])try{fs.unlinkSync(path.join(temp,name));}catch(error){if(error.code!=='ENOENT'){} }}

@@ -7,6 +7,7 @@
 const fs = require('node:fs/promises');
 const fssync = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { analyzeCommand, isCommandDecision, BLOCKED_COMMAND } = require('./command-policy');
@@ -20,7 +21,7 @@ const MAX_MATCHES = 50;
 const MAX_LIST = 200;
 const DEFAULT_TIMEOUT = 60_000;
 
-const SECRET_FILE = /^(?:\.env(?:\.|$)|secrets?\.|credentials?\.|auth\.json$|\.npmrc$|\.netrc$|\.pypirc$|id_rsa|id_ed25519|.*\.(?:pem|key|p12|pfx|crt|der)$)/i;
+const SECRET_FILE = /^(?:\.env(?:\.|$)|secrets?\.|credentials?\.|auth\.json$|\.npmrc$|\.netrc$|\.pypirc$|id_rsa|id_ed25519|ssh_host_.*key|.*\.(?:pem|key|p12|pfx|crt|der)$)/i;
 const EXCLUDED_DIRS = new Set(['.git', '.hg', '.svn', '.ssh', '.aws', '.tvijo', 'node_modules', '.venv', 'venv', 'dist', 'build', 'target', '__pycache__', '.pytest_cache']);
 
 function inside(root, target) {
@@ -51,6 +52,56 @@ function safePath(root, value, allowRulesFile = false) {
   return target;
 }
 
+// ExtraFullAccess reads the host like a terminal agent does, but the read tools still never
+// return credentials: key folders, secret-named files and kernel pseudo-files (/proc/*/environ
+// holds other processes' API keys) stay closed. Writes remain workspace-only.
+const HOST_SECRET_DIRS = new Set(['.ssh', '.aws', '.gnupg', '.docker', '.kube', '.password-store', '.azure', 'gcloud', '.gcloud']);
+const HOST_PSEUDO_ROOTS = ['/proc', '/sys', '/dev'];
+const HOST_SECRET_FILE = /^(?:shadow|gshadow|\.git-credentials|\.pgpass|\.?credentials?(?:\.|$)|\.?secrets?(?:\.|$)|.*tokens?\.json$|.*\.env(?:\..*)?$|.*\.(?:pem|key|p12|pfx|jks|keystore|kdbx)$|ssh_host_.*key(?:\.pub)?$|id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?$|.*_key$)/i;
+function expandHome(value) {
+  return value === '~' || value.startsWith('~/') ? path.join(os.homedir(), value.slice(1)) : value;
+}
+function isHostPathRequest(value) {
+  return typeof value === 'string' && (path.isAbsolute(value) || value === '~' || value.startsWith('~/'));
+}
+function assertHostReadable(target, shown) {
+  const parts = target.split(path.sep).filter(Boolean);
+  if (parts.some(part => HOST_SECRET_DIRS.has(part.toLowerCase()))) throw new Error('Path is in a protected credentials directory: ' + shown);
+  if (HOST_PSEUDO_ROOTS.some(prefix => target === prefix || target.startsWith(prefix + path.sep))) throw new Error('Kernel pseudo-files are not available to read tools; use run_command for status commands: ' + shown);
+  const base = path.basename(target);
+  if (SECRET_FILE.test(base) || HOST_SECRET_FILE.test(base)) throw new Error('Secret-like files are not available to tools: ' + shown);
+}
+function hostReadPath(value) {
+  if (typeof value !== 'string' || !value.trim() || value.includes('\u0000')) throw new Error('A file path is required.');
+  const target = path.resolve(expandHome(value));
+  assertHostReadable(target, value);
+  let real;
+  try { real = fssync.realpathSync(target); }
+  catch (error) { if (error.code === 'ENOENT' || error.code === 'ENOTDIR') throw new Error('No such file or directory: ' + value); throw error; }
+  // A link that points into a key folder is refused like the folder itself.
+  assertHostReadable(real, value);
+  return real;
+}
+// Relative paths keep the workspace rules. Absolute or ~ paths outside the project are
+// host reads, available only with ExtraFullAccess.
+function readTarget(root, value, hostRead = false) {
+  if (hostRead && isHostPathRequest(value) && !inside(path.resolve(root), path.resolve(expandHome(value)))) return { target: hostReadPath(value), host: true };
+  return { target: safePath(root, value || '.'), host: false };
+}
+
+// ExtraFullAccess already runs a host shell (`cd /srv/x && …` works), so a cwd outside the
+// project only removed a step the model then spent rediscovering. Credential folders and
+// kernel pseudo-files stay closed as a cwd, like they are for reads.
+function commandCwd(root, value, extra = false) {
+  if (!value) return root;
+  if (extra && isHostPathRequest(value) && !inside(path.resolve(root), path.resolve(expandHome(value)))) {
+    const target = hostReadPath(value);
+    if (!fssync.statSync(target).isDirectory()) throw new Error('Not a directory: ' + value);
+    return target;
+  }
+  return safePath(root, value);
+}
+
 function truncate(text, limit = MAX_OUTPUT) {
   if (typeof text !== 'string') return '';
   return text.length > limit ? text.slice(0, limit) + '\n… [truncated]' : text;
@@ -70,8 +121,8 @@ function cleanEnv(source = process.env, extra = false) {
   return require('./agent-command-env').blockGitPush(env);
 }
 
-async function listDirectory(root, relative) {
-  const target = safePath(root, relative || '.');
+async function listDirectory(root, relative, hostRead = false) {
+  const { target } = readTarget(root, relative || '.', hostRead);
   const entries = await fs.readdir(target, { withFileTypes: true });
   return entries
     .filter((entry) => !entry.name.startsWith('.'))
@@ -80,13 +131,20 @@ async function listDirectory(root, relative) {
     .sort();
 }
 
-async function readFile(root, relative, start, end) {
-  const target = safePath(root, relative);
+async function readFile(root, relative, start, end, hostRead = false) {
+  const { target, host } = readTarget(root, relative, hostRead);
   const stat = await fs.lstat(target);
   if (stat.isSymbolicLink() || !stat.isFile()) throw new Error('Only regular files can be read.');
   const from = Math.max(1, Math.floor(Number(start)) || 1);
   const to = start || end ? Math.max(from, Math.floor(Number(end)) || from + 400) : Infinity;
-  const handle = await fs.open(target, 'r'), buffer = Buffer.alloc(MAX_READ), selected = [];
+  const handle = await fs.open(target, fssync.constants.O_RDONLY | (fssync.constants.O_NOFOLLOW || 0)), buffer = Buffer.alloc(MAX_READ), selected = [];
+  if (host) {
+    // The name was checked; bind that check to the opened file. A hard link gives a
+    // secret a harmless name, and a swapped path component changes what was opened.
+    let opened;
+    try { opened = await handle.stat(); } catch (error) { await handle.close(); throw error; }
+    if (opened.nlink > 1 || opened.ino !== stat.ino || opened.dev !== stat.dev) { await handle.close(); throw new Error('Hard-linked or replaced files are not available to host read tools: ' + relative); }
+  }
   let line = 1, position = 0, stopped = false, count = 0;
   try {
     while (!stopped) {
@@ -108,9 +166,11 @@ async function readFile(root, relative, start, end) {
     bytes: stat.size, truncated, ...(truncated ? { note: 'File truncated, ' + stat.size + ' bytes; use start/end to read another line range.' } : {}) };
 }
 
-async function search(root, query, relative, max) {
+async function search(root, query, relative, max, rgPath = null, hostRead = false) {
   if (typeof query !== 'string' || !query.trim()) throw new Error('A search query is required.');
-  const cwd = safePath(root, relative || '.');
+  const resolved = readTarget(root, relative || '.', hostRead);
+  if (resolved.host) return await hostSearch(resolved.target, query, max, rgPath);
+  const cwd = resolved.target;
   const limit = Math.min(Math.max(Number(max) || 20, 1), MAX_MATCHES);
   const files = [];
   async function collect(dir, depth = 0) {
@@ -125,7 +185,7 @@ async function search(root, query, relative, max) {
   if ((await fs.lstat(cwd)).isDirectory()) await collect(cwd); else files.push(cwd);
   if (!files.length) return { code: 1, output: '', error: '' };
   return await new Promise((resolve) => {
-    const child = spawn('rg', ['--no-config', '--no-ignore', '-n', '--no-heading', '--color', 'never', '-m', String(limit), '-e', query, '--', ...files], { cwd: root, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(rgPath || 'rg', ['--no-config', '--no-ignore', '-n', '--no-heading', '--color', 'never', '-m', String(limit), '-e', query, '--', ...files], { cwd: root, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
     const timer = setTimeout(() => child.kill('SIGKILL'), 10000);
     let out = ''; let err = '';
     child.stdout.on('data', (chunk) => { if (out.length < MAX_READ) out += chunk.toString('utf8'); });
@@ -135,10 +195,59 @@ async function search(root, query, relative, max) {
   }) || await fallbackSearch(root, cwd, query, limit);
 }
 
+// Host search lets ripgrep walk the tree itself: hidden files and ignored folders are
+// skipped by default, other mounts (/proc, /sys) are not entered, secret names are excluded.
+async function hostSearch(target, query, max, rgPath = null) {
+  const limit = Math.min(Math.max(Number(max) || 20, 1), MAX_MATCHES);
+  const secretGlobs = ['!.env', '!.env.*', '!*.env', '!*.env.*', '!*.pem', '!*.key', '!*_key', '!*.p12', '!*.pfx', '!*.kdbx', '!*.jks', '!*.keystore', '!id_rsa*', '!id_dsa*', '!id_ecdsa*', '!id_ed25519*', '!ssh_host_*', '!*credential*', '!*secret*', '!*token*.json', '!auth.json', '!.netrc', '!.npmrc', '!.pypirc', '!.pgpass', '!.git-credentials', '!shadow', '!gshadow', ...[...HOST_SECRET_DIRS].map(dir => '!' + dir + '/')].flatMap(glob => ['--iglob', glob]);
+  const args = ['--no-config', '-n', '--no-heading', '--with-filename', '--null', '--color', 'never', '--one-file-system', '--max-depth', '8', '--max-filesize', '1M', '--max-columns', '300', '-m', String(limit), ...secretGlobs, '-e', query, '--', target];
+  const result = await new Promise((resolve) => {
+    let child;
+    try { child = spawn(rgPath || 'rg', args, { cwd: path.dirname(target), env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] }); }
+    catch { resolve(null); return; }
+    const timer = setTimeout(() => child.kill('SIGKILL'), 15000);
+    let out = ''; let err = ''; let timedOut = false;
+    child.stdout.on('data', (chunk) => { if (out.length < MAX_READ) out += chunk.toString('utf8'); else { timedOut = true; child.kill('SIGKILL'); } });
+    child.stderr.on('data', (chunk) => { if (err.length < 2000) err += chunk.toString('utf8'); });
+    child.on('error', () => { clearTimeout(timer); resolve(null); });
+    child.on('close', (code, signal) => { clearTimeout(timer); timedOut = timedOut || signal === 'SIGKILL'; resolve({ code, output: truncate(out), error: truncate(err, 1000), ...(timedOut ? { truncated: true, note: 'Search stopped early (time or size limit); narrow the path or query.' } : {}) }); });
+  });
+  // Without ripgrep there is no checked walk of the host: fail instead of reading blindly.
+  if (!result) throw new Error('Host search needs the editor ripgrep, which is unavailable on this host.');
+  const output = await filterHostMatches(result.output);
+  const cut = result.truncated === true || /… \[truncated\]$/.test(result.output);
+  // The exit code follows the visible matches, so a match in a closed file is not revealed.
+  return { ...result, code: output ? 0 : result.code === 2 ? 2 : 1, output, ...(cut ? { truncated: true, note: result.note || 'Output was shortened; narrow the path or query.' } : {}), scope: 'host', path: target };
+}
+// Second layer behind the globs: every matched file passes the same policy as read_file,
+// including folder names in any letter case and hard links. Output lines are "path\0line:text".
+async function filterHostMatches(output) {
+  const kept = [], verdicts = new Map();
+  for (const line of String(output || '').split('\n')) {
+    const cut = line.indexOf('\0');
+    if (cut < 0) continue;
+    const file = line.slice(0, cut);
+    if (!verdicts.has(file)) {
+      let ok = false;
+      try { assertHostReadable(path.resolve(file), file); const stat = await fs.lstat(file); ok = stat.isFile() && stat.nlink === 1; } catch { ok = false; }
+      verdicts.set(file, ok);
+    }
+    if (verdicts.get(file)) kept.push(file + ':' + line.slice(cut + 1));
+  }
+  return kept.join('\n');
+}
+
+// Without ripgrep the scan is literal. The result says so, because a regex query such as
+// "max.*size|limit" would otherwise look like proof that the code has no match.
 async function fallbackSearch(root, cwd, query, limit) {
   const matches = [];
+  function scan(target, text) {
+    text.split(/\r?\n/).forEach((line, index) => {
+      if (matches.length < limit && line.includes(query)) matches.push(path.relative(root, target) + ':' + (index + 1) + ':' + line.slice(0, 300));
+    });
+  }
   async function walk(dir, depth) {
-    if (depth > 4 || matches.length >= limit) return;
+    if (depth > 8 || matches.length >= limit) return;
     let entries = [];
     try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
     for (const entry of entries) {
@@ -150,13 +259,29 @@ async function fallbackSearch(root, cwd, query, limit) {
       let stat; try { stat = await fs.stat(target); } catch { continue; }
       if (stat.size > 256 * 1024) continue;
       let text; try { text = await fs.readFile(target, 'utf8'); } catch { continue; }
-      text.split(/\r?\n/).forEach((line, index) => {
-        if (matches.length < limit && line.includes(query)) matches.push(path.relative(root, target) + ':' + (index + 1) + ':' + line.slice(0, 300));
-      });
+      scan(target, text);
     }
   }
-  await walk(cwd, 0);
-  return { code: 0, output: matches.join('\n'), error: '' };
+  // A search inside one file used to read it as a directory and report no matches.
+  const stat = await fs.lstat(cwd);
+  if (stat.isDirectory()) await walk(cwd, 0);
+  else if (stat.isFile() && stat.size <= 256 * 1024 && !SECRET_FILE.test(path.basename(cwd))) scan(cwd, await fs.readFile(cwd, 'utf8'));
+  return { code: matches.length ? 0 : 1, output: matches.join('\n'), error: '', mode: 'literal',
+    note: 'ripgrep is unavailable on this host: the query was matched as literal text, not as a regular expression. Search one exact identifier or string.' };
+}
+
+// VS Code ships ripgrep for its own search. A host without rg on PATH (the Remote SSH server
+// where this was found) otherwise falls back to the literal scan above for every query.
+function findRipgrep(appRoot, {platform = process.platform, arch = process.arch, exists = fssync.existsSync} = {}) {
+  if (typeof appRoot !== 'string' || !appRoot) return null;
+  const exe = platform === 'win32' ? 'rg.exe' : 'rg';
+  for (const modules of ['node_modules', 'node_modules.asar.unpacked']) {
+    for (const parts of [['@vscode', 'ripgrep-universal', 'bin', platform + '-' + arch, exe], ['@vscode', 'ripgrep', 'bin', exe]]) {
+      const candidate = path.join(appRoot, modules, ...parts);
+      if (exists(candidate)) return candidate;
+    }
+  }
+  return null;
 }
 
 function autoCommand(command) {
@@ -197,7 +322,7 @@ async function runCommand(root, action, confirm, { signal, onLifecycle = () => {
   const decision = isCommandDecision(action.commandDecision, action.command) && (!action.commandDecision.shell || shell) && (!action.commandDecision.extra || extra) ? action.commandDecision : analyzeCommand(action.command, { shell, extra });
   const command = typeof action.command === 'string' ? action.command : '';
   if (!decision.ok) throw new Error(decision.reason);
-  const cwd = action.cwd ? safePath(root, action.cwd) : root;
+  const cwd = commandCwd(root, action.cwd, extra && decision.extra);
   const executable = path.basename(decision.executable).toLowerCase().replace(/\.exe$/,'');
   const assertRemovalPaths = () => { if (decision.extra && extra) return; if (decision.shell) assertShellPaths(root, cwd, decision); else if (executable === 'rm') {
     // Bound every removal operand, including those before an option terminator.
@@ -215,7 +340,7 @@ async function runCommand(root, action, confirm, { signal, onLifecycle = () => {
   const approved = await confirm(Object.freeze({ command, cwd, signal, decision }));
   if (!approved) return { ok: false, refused: true, command, cwd };
   await guard();
-  safePath(root, action.cwd || '.');
+  commandCwd(root, action.cwd || '.', extra && decision.extra);
   assertRemovalPaths();
   if (signal?.aborted) return { ok:false, cancelled:true, command, cwd, termination:'not_started' };
   const timeout = Math.min(Math.max(Number(action.timeout_ms) || DEFAULT_TIMEOUT, 1000), 180000);
@@ -415,20 +540,22 @@ async function replaceInFile(root, action, confirm, applyWrite, beforeWrite) {
   return { ok: true, path: action.path, bytes: Buffer.byteLength(content, 'utf8') };
 }
 
-function createTools({ root, confirmRun, confirmWrite, applyWrite, beforeWrite = () => {}, guard = async () => {}, signal, onCommandLifecycle = () => {}, planInspect = null, codeIntelligence = null, allowShell = false, extraAccess = false, agentReview = null, reviewEnabled = false, knowledge = null, isPrivileged = isRootHost }) {
+function createTools({ root, confirmRun, confirmWrite, applyWrite, beforeWrite = () => {}, guard = async () => {}, signal, onCommandLifecycle = () => {}, rgPath = null, planInspect = null, codeIntelligence = null, allowShell = false, extraAccess = false, agentReview = null, reviewEnabled = false, knowledge = null, browser = null, isPrivileged = isRootHost, hostRead = false }) {
+  const hostReads = context => !context.planMode && (typeof hostRead === 'function' ? !!hostRead() : !!hostRead);
   return {
     root,
     async execute(action, context = {}) {
       await guard();
       if (!action || typeof action.tool !== 'string') throw new Error('A tool name is required.');
-      if (context.planMode && ['write_file', 'replace_in_file', 'run_command', 'agent_review'].includes(action.tool)) return { ok: false, refused: true, reason: 'plan_mode' };
+      if (context.planMode && ['write_file', 'replace_in_file', 'run_command', 'agent_review', 'browser'].includes(action.tool)) return { ok: false, refused: true, reason: 'plan_mode' };
       const requestedExtra = !context.planMode && (typeof extraAccess === 'function' ? !!extraAccess() : !!extraAccess);
       if (requestedExtra) assertExtraHost(isPrivileged);
       switch (action.tool) {
         case 'agent_capabilities': {
           const extra = !context.planMode && (typeof extraAccess === 'function' ? !!extraAccess() : !!extraAccess);
+          const shell = typeof allowShell === 'function' ? allowShell() : allowShell;
           const canReview = !context.planMode && !!agentReview && (extra || reviewEnabled === true);
-          const value = {ok:true, mode:context.planMode ? 'plan' : extra ? 'extra' : allowShell ? 'full' : 'agent', run_command:!context.planMode, host_shell:extra && process.platform !== 'win32', shell_syntax:process.platform === 'win32' || context.planMode ? 'literal' : extra ? 'posix' : allowShell ? 'literal_chains' : 'literal', editor_file_scope:root, review:canReview, copilot:'Use @tvijo or #tvijo from Copilot Chat; outbound Copilot review is not implemented.'};
+          const value = {ok:true, mode:context.planMode ? 'plan' : extra ? 'extra' : shell ? 'full' : 'agent', run_command:!context.planMode, host_shell:extra && process.platform !== 'win32', shell_syntax:process.platform === 'win32' || context.planMode ? 'literal' : extra ? 'posix' : shell ? 'literal_chains' : 'literal', editor_file_scope:root, host_read:hostReads(context) ? 'absolute and ~ paths outside the project are readable (list_dir, read_file, search); writes stay in the project' : false, ...(extra ? {host:{hostname:os.hostname(), platform:process.platform, user:(() => { try { return os.userInfo().username; } catch { return null; } })(), home:os.homedir()}} : {}), browser: browser ? browser.status() : null, review:canReview, copilot:'Use @tvijo or #tvijo from Copilot Chat; outbound Copilot review is not implemented.'};
           if (canReview) value.agents = await agentReview.status();
           await guard(); return value;
         }
@@ -442,11 +569,11 @@ function createTools({ root, confirmRun, confirmWrite, applyWrite, beforeWrite =
           const value = await knowledge(action, {signal:context.signal || signal});
           await guard(); return value;
         }
-        case 'list_dir': return { ok: true, entries: await listDirectory(root, action.path) };
-        case 'read_file': return { ok: true, ...(await readFile(root, action.path, action.start, action.end)) };
+        case 'list_dir': return { ok: true, entries: await listDirectory(root, action.path, hostReads(context)) };
+        case 'read_file': return { ok: true, ...(await readFile(root, action.path, action.start, action.end, hostReads(context))) };
         case 'search': return { ok: true, ...(context.planMode
           ? await planSearch.search({root,query:action.query,relative:action.path || '.',max:action.max,guard,signal:context.signal || signal,safePath,secretFile:SECRET_FILE,excludedDirs:EXCLUDED_DIRS})
-          : await search(root, action.query, action.path, action.max)) };
+          : await search(root, action.query, action.path, action.max, rgPath, hostReads(context))) };
         case 'plan_inspect': {
           if(Object.keys(action).some(key=>!['tool','operation'].includes(key)) || !['pwd','buffer_status','buffer_diff_stat'].includes(action.operation))throw new Error('Unknown Plan inspection operation or parameters.');
           if(typeof planInspect!=='function')return {ok:false,refused:true,reason:'plan_inspection_unavailable'};
@@ -459,6 +586,11 @@ function createTools({ root, confirmRun, confirmWrite, applyWrite, beforeWrite =
         }
         case 'write_file': return await writeFile(root, action, confirmWrite, applyWrite, beforeWrite, 'write_file');
         case 'replace_in_file': return await replaceInFile(root, action, confirmWrite, applyWrite, beforeWrite);
+        case 'browser': {
+          if (!browser) return {ok:false,refused:true,reason:'browser_unavailable'};
+          const value = await browser.execute(action, context);
+          await guard(); return value;
+        }
         case 'run_command': await guard(); return await runCommand(root, action, confirmRun, { signal:context.signal || signal, onLifecycle:onCommandLifecycle, guard, allowShell, extraAccess, isPrivileged });
         default: throw new Error('Unknown tool: ' + action.tool);
       }
@@ -466,4 +598,4 @@ function createTools({ root, confirmRun, confirmWrite, applyWrite, beforeWrite =
   };
 }
 
-module.exports = { createTools, inside, safePath, cleanEnv, autoCommand, analyzeCommand, writeSnapshot, assertWriteSnapshot, BLOCKED_COMMAND, SECRET_FILE, EXCLUDED_DIRS };
+module.exports = { createTools, findRipgrep, inside, safePath, hostReadPath, readTarget, filterHostMatches, cleanEnv, autoCommand, analyzeCommand, writeSnapshot, assertWriteSnapshot, BLOCKED_COMMAND, SECRET_FILE, EXCLUDED_DIRS };

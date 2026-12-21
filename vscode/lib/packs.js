@@ -7,22 +7,24 @@ const fs = require('node:fs/promises');
 // Cache failures as well: an older/offline service must stay quiet for the session.
 function createPackCache() {
   let entry = null;
+  async function read(auth, client) {
+    if (!auth?.access_token) return null;
+    if (!entry || entry.base !== auth.api_base || entry.token !== auth.access_token) {
+      const promise = Promise.resolve().then(() => client.request('/packs', { token: auth.access_token, timeoutMs: 5000 }))
+        .then(validateCatalogue).catch(() => null);
+      entry = { base: auth.api_base, token: auth.access_token, promise };
+    }
+    return entry.promise;
+  }
   return {
     clear() { entry = null; },
-    async get(auth, client) {
-      if (!auth?.access_token) return [];
-      if (!entry || entry.base !== auth.api_base || entry.token !== auth.access_token) {
-        entry = { base: auth.api_base, token: auth.access_token, promise: null };
-        entry.promise = Promise.resolve().then(() => client.request('/packs', { token: auth.access_token, timeoutMs: 5000 }))
-          .then(validateCatalogue).catch(() => []);
-      }
-      return entry.promise;
-    }
+    read,
+    async get(auth, client) { return await read(auth, client) || []; }
   };
 }
 
 function validateCatalogue(value) {
-  if (value?.schema !== 'tvijo.skill_packs/v1' || !Array.isArray(value.packs)) return [];
+  if (value?.schema !== 'tvijo.skill_packs/v1' || !Array.isArray(value.packs)) return null;
   const ids = new Set();
   const localized = value => value && ['en', 'ru'].every(key => typeof value[key] === 'string' && value[key].trim());
   return value.packs.filter(pack => {

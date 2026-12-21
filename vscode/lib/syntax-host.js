@@ -143,6 +143,9 @@ function createSyntaxHost({vscode,state,storageRoot,chooseFolder,scope,L=en=>en,
   function invalidate(){epoch++;activeCheck?.abort();configCheck?.abort();clearDiagnostics();}
   function dispose(){invalidate();for(const listener of listeners)listener.dispose();diagnostics?.dispose();}
   function cancelActive(){activeCheck?.abort();}
-  return {configure,disable,newRun,check,dispose,invalidate,cancelActive};
+  function configuredProfiles(folder) {
+    return Object.values(slots(folder)).map(profile => profile?.profileId).filter(Boolean);
+  }
+  return {configure,disable,newRun,check,dispose,invalidate,cancelActive,configuredProfiles};
 }
 module.exports={createSyntaxHost,PREFIX,MAX_CHECKS};

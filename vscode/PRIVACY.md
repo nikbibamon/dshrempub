@@ -44,14 +44,32 @@ The extension sends a question, conversation history, selected code and explicit
 attached text to the configured service when you press **Ask**. It does not scan your
 workspace automatically. A file chosen, pasted or dropped from your computer is first
 transferred to the VS Code extension host (the SSH server in a Remote SSH window).
-Image text is extracted there with Tesseract, without an upstream model call. Images
-are not sent to a vision model. Only extracted text is submitted with the question.
+Tesseract extracts text there. FFmpeg, when installed, generates a small grayscale
+text thumbnail for layout. Both run on the extension host. When you press **Ask**,
+the service receives the previewed text and thumbnail. The original image file
+stays on the extension host.
+
+**Send pixels to Codex for analysis** is a separate action for one PNG or JPEG.
+FFmpeg prepares one color PNG without source metadata. The verified Codex CLI
+sends that frame directly to ChatGPT under the CLI account's subscription. The
+image request carries a fixed observation prompt and a generic attachment label.
+Draft text, chat history, project files and rules are outside the request. The
+CLI runs with an isolated filesystem and a tool-free profile on supported Linux
+x64 extension hosts. This action uses the account's Codex allowance.
+
+Tvijo writes the normalized frame and invocation state to a private temporary
+directory under its extension-host storage for this action and removes it
+when the helper returns. The observation stays in the composer until dismissed,
+superseded, or explicitly included in a local DS41F Chat, Agent, or Plan request. Inclusion
+sends quoted observation text as part of that ordinary Tvijo request. OpenAI's
+processing of the separate image request follows the ChatGPT account's data
+controls and terms.
 Avoid selecting credentials or private data you are not authorized to send.
 
 Unsubmitted attachments and image previews remain in extension-host memory until sent,
-removed, or the host reloads. They are not written to temporary files by this extension.
-After submission, file contents and OCR text are part of conversation history; original
-image bytes are not. The composer draft is kept in VS Code webview state and in a
+removed, or the host reloads.
+Submitted file text, OCR and thumbnails can enter conversation history. The composer
+draft is kept in VS Code webview state and in a
 scoped local draft file after a one-second typing pause. A separate
 **Add file to my knowledge base** command requires confirmation and stores the file's
 text in the service knowledge base. Attaching a file to a question does not add it there.
@@ -226,3 +244,19 @@ are not model context. User-staged and mixed-authorship files are excluded. Comm
 side effects are not tracked. Tvijo never pushes these commits. Disable this in
 Settings using autoCommit Off. Undo uses a soft reset only for the current commit
 without a containing remote-tracking branch; otherwise it attempts a revert.
+
+Local Sessions searches only the saved visible questions and answers for the current account and folder. Search text and excerpts stay in memory on this device. Starting a new local conversation archives the previous one. Explicit deletion removes the selected local session after confirmation. Pinned sessions are kept when the folder archive reaches its storage limit.
+
+## Browser tool (0.10.49)
+
+The optional browser tool is off until `tvijo.browserNodePath` names a trusted
+Node 22/24 executable and `playwright-core` 1.66.1 is installed outside the
+workspace. It runs headless Chromium in a separate worker with a temporary
+profile. Page text and element names are sent to the model only after the
+operator approves the origin; typed text is hidden from the visible work log.
+The worker refuses root unless `tvijo.browserAllowRoot` is explicitly enabled
+(then Chromium uses `--no-sandbox`), and always refuses password/OTP/payment/
+token/file controls, uploads,
+downloads, popups, arbitrary JavaScript, other origins and existing profiles.
+Screenshots stay local and are not sent as pixels; the model receives metadata
+only. Browser approval grants no shell or file permission.

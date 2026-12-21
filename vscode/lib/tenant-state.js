@@ -21,6 +21,9 @@ function tenantState(context) {
   return {
     history: scope => context.workspaceState.get(key(scope, 'conversation')) || [],
     saveHistory: (scope, value) => context.workspaceState.update(key(scope, 'conversation'), value),
+    sessionIndex: scope => context.workspaceState.get(key(scope, 'sessions.v1')),
+    saveSessionIndex: (scope, value) => context.workspaceState.update(key(scope, 'sessions.v1'), value),
+    archive: (scope, id) => context.workspaceState.get(key(scope, `archive.${id}`)),
     pending: (scope, id) => id ? context.globalState.get(pendingKey(scope, id)) : pendingEntries(scope).sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))[0],
     savePending: (scope, value, id) => {
       const requestId = id || value?.idempotencyKey || value?.taskId;
@@ -38,7 +41,7 @@ function tenantState(context) {
     },
     markLegacyReconciled: (scope, pending) => context.globalState.update(key(scope, 'legacy-reconciled'), pending.idempotencyKey || pending.taskId),
     // Older builds stored a bare array; readers accept both (see conversation-branch.normalizeArchive).
-    archiveHistory: (scope, id, history, meta = {}) => context.workspaceState.update(key(scope, `archive.${id}`), { schema: 1, at: meta.at ?? Date.now(), reason: meta.reason, history }),
+    archiveHistory: (scope, id, history, meta = {}) => context.workspaceState.update(key(scope, `archive.${id}`), { schema: 1, at: meta.at ?? Date.now(), reason: meta.reason, session: meta.session, history }),
     archives: scope => {
       const prefix = key(scope, 'archive.');
       return context.workspaceState.keys().filter(name => name.startsWith(prefix)).map(name => ({ id: name.slice(prefix.length), raw: context.workspaceState.get(name) })).filter(row => row.raw);

@@ -13,10 +13,10 @@ const ENUM_LABELS = {
  'sol-astra':['Sol + Astra · installed subscriptions','Sol + Astra · установленные подписки'],
  'sol-astra-claude':['Sol + Astra + verified Claude subscription','Sol + Astra + проверенная подписка Claude'],
  'dsh-harness':['DSH Harness · fixed coordinator','DSH Harness · фиксированный координатор'],
- ask:['Ask first','Сначала спросить'],on:['On','Включено'],off:['Off','Выключено'],
+ ask:['Ask first','Сначала спросить'],full:['Full access in trusted folders','Полный доступ в доверенных папках'],extra:['ExtraFullAccess · host shell','ExtraFullAccess · shell хоста'],expanded:['Show reasoning and step details','Показывать рассуждение и детали шагов'],compact:['Compact run log','Компактный журнал'],on:['On','Включено'],off:['Off','Выключено'],
  afterTask:['After a successful task','После успешной задачи'],
  git:['My Git name and email','Мои имя и email из Git'],private:['Private local ID','Приватный локальный ID'],tvijo:['Tvijo · generic author','Tvijo · общая подпись'],
- coding:['DSHREM Coding','DSHREM Coding'],ds41f:['DeepSeek Flash · ds41f','DeepSeek Flash · ds41f'],glm53f:['GLM Flash · glm53f','GLM Flash · glm53f'],devstral:['Devstral','Devstral'],haiku55:['Claude Haiku · service route','Claude Haiku · маршрут сервиса'],gpt61sol:['GPT-6.1 Sol · service route','GPT-6.1 Sol · маршрут сервиса'],luna:['Luna · service route','Luna · маршрут сервиса']
+ coding:['DSHREM Coding','DSHREM Coding'],ds41f:['DeepSeek Flash · ds41f','DeepSeek Flash · ds41f'],glm53f:['GLM Flash · glm53f','GLM Flash · glm53f'],devstral:['Devstral','Devstral'],haiku55:['Claude Haiku · service route','Claude Haiku · маршрут сервиса'],gpt61sol:['GPT-6.1 Sol · service route','GPT-6.1 Sol · маршрут сервиса'],luna:['Luna · service route','Luna · маршрут сервиса'],minimaxm4:['MiniMax M4 · OpenRouter','MiniMax M4 · OpenRouter'],kimik31:['Kimi K3.1 Pro · OpenRouter','Kimi K3.1 Pro · OpenRouter'],gemini4neon:['Gemini 4 Neon · OpenRouter','Gemini 4 Neon · OpenRouter'],sonnet55:['Claude Sonnet 5.5 · OpenRouter','Claude Sonnet 5.5 · OpenRouter'],gpt62sol:['GPT-6.2 Sol · OpenRouter','GPT-6.2 Sol · OpenRouter']
 };
 const HELP_OVERRIDES = {
  'orchestration.enabled':[

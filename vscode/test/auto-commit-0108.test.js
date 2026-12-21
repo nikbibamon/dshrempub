@@ -231,3 +231,23 @@ test('private commit identity replaces both author and committer without editing
  assert.equal(f.git('show','-s','--format=%an <%ae> / %cn <%ce>'),'Tvijo <noreply@tvijo.com> / Tvijo <noreply@tvijo.com>');
  assert.equal(f.git('config','user.email'),'fixture@example.test');
 });
+
+test('session statistics use the confirmed commit tree, including hook changes', async () => {
+ const f = await fixture();
+ fs.writeFileSync(path.join(f.root, 'dirty.txt'), 'unrelated worktree edit\n');
+ const hook = path.join(f.root, '.git/hooks/pre-commit');
+ fs.writeFileSync(hook, '#!/bin/sh\nprintf "one\\ntwo\\n" > x.txt\ngit add -- x.txt\n', { mode: 0o755 });
+ const result = await f.run();
+ assert.equal(result.ok, true);
+ assert.deepEqual(result.stats, { added: 2, removed: 1 });
+ assert.equal(f.git('diff', '--name-only'), 'dirty.txt');
+});
+
+test('a binary auto-commit omits unavailable line statistics', async () => {
+ const f = await fixture();
+ const binary = Buffer.from([0, 255, 1]);
+ fs.writeFileSync(f.file, binary);
+ const result = await f.run({ writes: [{ absolute: f.file, previous: '45\n', content: binary }] });
+ assert.equal(result.ok, true);
+ assert.equal(result.stats, undefined);
+});

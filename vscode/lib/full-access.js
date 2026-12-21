@@ -3,6 +3,8 @@ const path = require('node:path');
 const {randomUUID} = require('node:crypto');
 
 const PREFIX = 'tvijo.fullAccess.v1.';
+// Turning access off in the menu must survive a machine default that would grant it again.
+const OPT_OUT_PREFIX = 'tvijo.fullAccess.optOut.v1.';
 const VALID_SCOPE = /^[a-f0-9]{64}$/;
 const ROOT_EXTRA_MESSAGE = Object.freeze({en:'ExtraFullAccess is unavailable on a privileged root host. Select Full access for scoped tools, or open this project in VS Code under a non-root OS account and explicitly enable ExtraFullAccess there. No automatic privilege change is performed.',ru:'ExtraFullAccess недоступен на привилегированном хосте root. Выберите полный доступ для инструментов проекта либо откройте проект в VS Code от обычного пользователя ОС и явно включите ExtraFullAccess там. Права автоматически не меняются.'});
 const isRootHost = () => typeof process.getuid === 'function' && process.getuid() === 0;
@@ -11,7 +13,7 @@ function assertExtraHost(isPrivileged = isRootHost) {
 }
 const FULL_ACCESS_LIMITS=Object.freeze({"en": "This mode controls Tvijo Agent. Codex has its own permissions menu and approval policy. The agent works without pausing: no confirmations for edits, checks or chains like cd app && npm test | tail. sudo, destructive Git and removals outside the folder stay blocked. Commands run with your user's rights. Push is blocked for inherited environments; a program that rewrites its own environment is not stopped. Rules files changed by commands are quarantined, not prevented.", "ru": "Этот режим управляет агентом Tvijo. У Codex собственное меню разрешений и политика подтверждений. Агент работает без пауз: без подтверждений правок, проверок и цепочек вида cd app && npm test | tail. sudo, разрушительный Git и удаление вне папки по-прежнему заблокированы. Команды выполняются с правами вашего пользователя. Push блокируется при унаследованном окружении; программа, заменяющая собственное окружение, не останавливается. Изменения файлов правил командами помещаются в карантин, а не предотвращаются."});
 
-function createFullAccess({ vscode, state, scope, L = en => en, onRevoke = () => {}, isPrivileged = isRootHost }) {
+function createFullAccess({ vscode, state, scope, L = en => en, onRevoke = () => {}, isPrivileged = isRootHost, defaultLevel = () => 'ask' }) {
   let epoch = 0;
   const denied = new Set();
   const writes = new Map();
@@ -52,7 +54,12 @@ function createFullAccess({ vscode, state, scope, L = en => en, onRevoke = () =>
     if (!initial.available) return false;
     const key = initial.scopeKey, capturedEpoch = epoch;
     let savedRecord = null;
-    if (initial.enabled && initial.extra === extra) return true;
+    if (initial.enabled && initial.extra === extra) {
+      // Choosing the level the machine default already gave makes it the user's own choice.
+      const stored = state.get(PREFIX + key);
+      if (stored?.source === 'machine_default') await queue(key, async () => { if (state.get(PREFIX + key)?.approvalId === stored.approvalId) await state.update(PREFIX + key, {...stored, source:'user'}); }).catch(() => {});
+      return true;
+    }
     try {
       await guard(); check(folder, key, capturedEpoch);
       const label = extra ? L('Enable ExtraFullAccess', 'Включить ExtraFullAccess') : L('Enable Full access', 'Включить полный доступ');
@@ -64,8 +71,9 @@ function createFullAccess({ vscode, state, scope, L = en => en, onRevoke = () =>
       denied.add(key);
       await queue(key, async () => {
         check(folder, key, capturedEpoch);
-        savedRecord = { schema: 1, scopeKey: key, enabled: true, level: extra ? 'extra' : 'full', approvedAt: Date.now(), approvalId:randomUUID() };
+        savedRecord = { schema: 1, scopeKey: key, enabled: true, level: extra ? 'extra' : 'full', approvedAt: Date.now(), approvalId:randomUUID(), source: 'user' };
         await state.update(PREFIX + key, savedRecord);
+        if (state.get(OPT_OUT_PREFIX + key) !== undefined) await state.update(OPT_OUT_PREFIX + key, undefined);
         await guard();
         check(folder, key, capturedEpoch);
         denied.delete(key);
@@ -85,9 +93,58 @@ function createFullAccess({ vscode, state, scope, L = en => en, onRevoke = () =>
     denied.add(key); epoch++;
     try { onRevoke(); } catch (_) {}
     return queue(key, async () => {
+      // Opt-out first: an interrupted disable then leaves the old grant, never a re-grant.
+      if (machineLevel() !== 'ask') await state.update(OPT_OUT_PREFIX + key, Date.now());
       await state.update(PREFIX + key, undefined);
       return true;
     }).catch(() => false);
+  }
+  function machineLevel() {
+    try { const value = typeof defaultLevel === 'function' ? defaultLevel() : defaultLevel; return value === 'full' || value === 'extra' ? value : 'ask'; }
+    catch { return 'ask'; }
+  }
+  // A machine-scoped default ("full"/"extra") is the operator's standing approval for
+  // trusted folders on this host, so no modal is shown. Workspace settings cannot set it,
+  // an explicit "off" in the menu is remembered, and root still needs its own opt-in.
+  async function ensureDefault(folder) {
+    const level = machineLevel();
+    const current = status(folder);
+    if (!current.available || !current.scopeKey) return false;
+    const key = current.scopeKey, raw = state.get(PREFIX + key);
+    // The user's own choice in the menu wins over the machine default in both directions.
+    if (raw?.source === 'user') return current.enabled;
+    const automatic = raw?.source === 'machine_default';
+    const capturedEpoch = epoch;
+    if (level === 'ask') {
+      // A grant created by the machine default ends when the default is withdrawn.
+      if (automatic) await queue(key, async () => {
+        if (state.get(PREFIX + key)?.approvalId !== raw.approvalId) return;
+        epoch++; try { onRevoke(); } catch (_) {}
+        await state.update(PREFIX + key, undefined);
+      }).catch(() => {});
+      return status(folder).enabled;
+    }
+    if (state.get(OPT_OUT_PREFIX + key) !== undefined) return current.enabled;
+    const desired = level === 'extra' && !isPrivileged() ? 'extra' : 'full';
+    // Automatic grants follow the default exactly; an older explicit grant is only widened.
+    const satisfied = (stored, view) => view.enabled && (stored?.source === 'machine_default' ? stored.level === desired : (view.extra || desired === 'full'));
+    if (satisfied(raw, current)) return true;
+    await queue(key, async () => {
+      if (capturedEpoch !== epoch || identity(folder) !== key || vscode.workspace.isTrusted !== true) return;
+      if (state.get(OPT_OUT_PREFIX + key) !== undefined) return;
+      const now = state.get(PREFIX + key);
+      // A parallel call or a menu choice may have settled it while this call waited.
+      if (now?.source === 'user' || satisfied(now, status(folder))) return;
+      const next = { schema: 1, scopeKey: key, enabled: true, level: desired, approvedAt: Date.now(), approvalId: randomUUID(), source: 'machine_default' };
+      await state.update(PREFIX + key, next);
+      if (capturedEpoch !== epoch) {
+        // Revoked during the write: withdraw exactly this record and keep the denial.
+        if (state.get(PREFIX + key)?.approvalId === next.approvalId) await state.update(PREFIX + key, undefined);
+        return;
+      }
+      denied.delete(key);
+    }).catch(() => {});
+    return status(folder).enabled;
   }
   function capture(folder) {
     const current = status(folder);
@@ -132,7 +189,7 @@ function createFullAccess({ vscode, state, scope, L = en => en, onRevoke = () =>
     epoch++;
     try { onRevoke(); } catch (_) {}
   }
-  return { status, enable, disable, capture, assertCurrent, invalidate, setReviews };
+  return { status, enable, disable, capture, assertCurrent, invalidate, setReviews, ensureDefault };
 }
 
-module.exports = { PREFIX, createFullAccess, FULL_ACCESS_LIMITS, ROOT_EXTRA_MESSAGE, isRootHost, assertExtraHost };
+module.exports = { PREFIX, OPT_OUT_PREFIX, createFullAccess, FULL_ACCESS_LIMITS, ROOT_EXTRA_MESSAGE, isRootHost, assertExtraHost };

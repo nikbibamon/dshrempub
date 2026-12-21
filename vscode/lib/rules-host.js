@@ -64,16 +64,21 @@ function createRulesHost({vscode, state, storageRoot, L = en => en, showPreview,
     if (!scope(folder)) return {status:'unsupported'};
     return rules.inspect({root:folder.uri.fsPath, knownSecrets:knownSecrets()});
   }
-  let lastLoaded=[];
+  let lastLoaded = [], lastSnapshot = null;
   const quarantineKey=()=>'tvijo.quarantinedRules.v2.'+createHash('sha256').update(String(accountScope() || 'signed-out')).digest('hex');
   const quarantine=()=>state.get(quarantineKey()) || {};
-  let lastScanTruncated=false;
+  const scans = new Map();
+  const scanKey = root => JSON.stringify([accountScope(), root]);
+  let lastScanTruncated = false;
   function projectOptions(folder=selectedFolder() || vscode.workspace.workspaceFolders?.[0]){
     if(!folder || folder.uri.scheme!=='file')return null;
     try{const checked=require('./active-workspace').resolveFolder(vscode,folder);return {root:checked.canonicalRoot,boundary:checked.owner.canonicalRoot,resolveDirectory:dir=>require('./active-workspace').resolveFolder(vscode,{uri:vscode.Uri.file?vscode.Uri.file(dir):{scheme:'file',fsPath:dir}})};}catch{return null;}
   }
   function snapshot(options={}){
-    const project=projectOptions(options.folder);if(!project){lastLoaded=[];return {text:'',status:'unavailable',files:[]};}
+    const project = options.folder === null ? null : projectOptions(options.folder);
+    lastSnapshot = project ? scanKey(project.root) : null;
+    lastScanTruncated = scans.get(lastSnapshot) === true;
+    if (!project) { lastLoaded=[]; return {text:'',status:'unavailable',files:[]}; }
     const quarantined=Object.values(quarantine()),paths=quarantined.map(row=>row.absolute);
     const result=rules.collectProject({...project,knownSecrets:[...knownSecrets(),...(options.knownSecrets || [])],knownPaths:options.knownPaths,contextMode:options.contextMode,workspaceTrusted:vscode.workspace.isTrusted===true,disabled:state.get('tvijo.disabledRules.v1') || [],quarantinedPaths:paths});
     const dirs=rules.ruleDirectories(project);
@@ -87,12 +92,13 @@ function createRulesHost({vscode, state, storageRoot, L = en => en, showPreview,
     result.scanTruncated=lastScanTruncated;lastLoaded=result.files;return result;
   }
   function beginTask(folder){
-    const project=projectOptions(folder),key=quarantineKey();let baseline=project?rules.fingerprintProject({...project,...scanOptions}):new Map();
+    const project=projectOptions(folder),key=quarantineKey(), scan = project && scanKey(project.root);let baseline=project?rules.fingerprintProject({...project,...scanOptions}):new Map();
     const changed=new Map();let scanTruncated=baseline.truncated===true,approvalRequired=scanTruncated;lastScanTruncated=scanTruncated;
+    if (scan) scans.set(scan, scanTruncated);
     async function check({approvedPath}={}){
       if(!project)return [];
       const current=rules.fingerprintProject({...project,...scanOptions}),found=[];
-      if(current.truncated){scanTruncated=true;lastScanTruncated=true;approvalRequired=true;}
+      if(current.truncated){scanTruncated=true;scans.set(scan,true);if (scan === lastSnapshot) lastScanTruncated=true;approvalRequired=true;}
       for(const absolute of new Set([...baseline.keys(),...current.keys()])){
         const before=baseline.get(absolute),after=current.get(absolute);
         if((before?.fingerprint || 'missing')===(after?.fingerprint || 'missing'))continue;
@@ -106,8 +112,16 @@ function createRulesHost({vscode, state, storageRoot, L = en => en, showPreview,
         approvalRequired=true;const stored={...(state.get(key) || {})};
         for(const entry of found){const absolute=rules.quarantinePath(entry.absolute),id=rules.ruleId(absolute);stored[id]={absolute,id,file:path.relative(project.root,absolute).split(path.sep).join('/'),bytes:entry.bytes,quarantined:true,status:'quarantined'};}
         await state.update(key,stored);
-        for(const row of lastLoaded){const entry=Object.values(stored).find(entry=>rules.quarantineMatch(path.resolve(project.root,row.file),[entry.absolute]));if(entry)Object.assign(row,{quarantined:true,status:'quarantined',quarantineId:entry.id});}
-        for(const entry of Object.values(stored))if(!lastLoaded.some(row=>row.id===entry.id))lastLoaded.push(entry);
+        if (scan === lastSnapshot) {
+          for (const row of lastLoaded) {
+            const entry = Object.values(stored).find(entry => rules.quarantineMatch(path.resolve(project.root, row.file), [entry.absolute]));
+            if (entry) Object.assign(row, { quarantined:true, status:'quarantined', quarantineId:entry.id });
+          }
+          for (const entry of found) {
+            const saved = stored[rules.ruleId(rules.quarantinePath(entry.absolute))];
+            if (!lastLoaded.some(row => row.id === saved.id || row.quarantineId === saved.id)) lastLoaded.push(saved);
+          }
+        }
       }
       return found;
     }
