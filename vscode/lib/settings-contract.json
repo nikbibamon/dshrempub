@@ -1,0 +1,738 @@
+{
+  "schema": "tvijo.settings-contract/v1",
+  "contractVersion": 1,
+  "generatedFrom": "vscode/package.json",
+  "keyCount": 37,
+  "settings": {
+    "tvijo.agentAutoApply": {
+      "type": "boolean",
+      "scope": "window",
+      "default": true,
+      "class": "observed",
+      "label": {
+        "en": "Apply Agent edits",
+        "ru": "Применять правки агента"
+      }
+    },
+    "tvijo.agentAutoRun": {
+      "type": "boolean",
+      "scope": "window",
+      "default": true,
+      "class": "observed",
+      "label": {
+        "en": "Run approved commands",
+        "ru": "Выполнять разрешённые команды"
+      }
+    },
+    "tvijo.agentBudgetUsd": {
+      "type": "number",
+      "scope": "window",
+      "default": 2,
+      "class": "portable",
+      "label": {
+        "en": "Task budget, USD",
+        "ru": "Бюджет задачи, USD"
+      },
+      "minimum": 0.01,
+      "maximum": 100
+    },
+    "tvijo.agentDefaultAccess": {
+      "type": "string",
+      "scope": "machine",
+      "default": "ask",
+      "class": "observed",
+      "label": {
+        "en": "Default access",
+        "ru": "Доступ по умолчанию"
+      },
+      "enum": [
+        "ask",
+        "full",
+        "extra"
+      ],
+      "protectedAs": "rights"
+    },
+    "tvijo.agentDetails": {
+      "type": "string",
+      "scope": "window",
+      "default": "expanded",
+      "class": "portable",
+      "label": {
+        "en": "Agent detail level",
+        "ru": "Детализация агента"
+      },
+      "enum": [
+        "expanded",
+        "compact"
+      ]
+    },
+    "tvijo.agentMaxSteps": {
+      "type": "number",
+      "scope": "window",
+      "default": 60,
+      "class": "portable",
+      "label": {
+        "en": "Steps per task",
+        "ru": "Шагов на задачу"
+      },
+      "minimum": 1,
+      "maximum": 200
+    },
+    "tvijo.agentMode": {
+      "type": "string",
+      "scope": "window",
+      "default": "single",
+      "class": "portable",
+      "label": {
+        "en": "Chat routing",
+        "ru": "Маршрут чата"
+      },
+      "enum": [
+        "single",
+        "auto",
+        "council"
+      ]
+    },
+    "tvijo.agentModel": {
+      "type": "string",
+      "scope": "window",
+      "default": "ds41f",
+      "class": "portable",
+      "label": {
+        "en": "Agent model",
+        "ru": "Модель агента"
+      },
+      "enum": [
+        "ds41f",
+        "glm53f",
+        "devstral",
+        "coding",
+        "auto",
+        "haiku55",
+        "gpt61sol",
+        "minimaxm4",
+        "kimik31",
+        "gemini4neon",
+        "sonnet55",
+        "gpt62sol",
+        "luna"
+      ]
+    },
+    "tvijo.agentReview.claudeEnabled": {
+      "type": "boolean",
+      "scope": "machine",
+      "default": false,
+      "class": "observed",
+      "label": {
+        "en": "Claude reviews",
+        "ru": "Ревью Claude"
+      },
+      "protectedAs": "consent"
+    },
+    "tvijo.allowRootExtraAccess": {
+      "type": "boolean",
+      "scope": "machine",
+      "default": false,
+      "class": "observed",
+      "label": {
+        "en": "Extra access as root",
+        "ru": "Полный доступ под root"
+      },
+      "protectedAs": "rights"
+    },
+    "tvijo.apiBase": {
+      "type": "string",
+      "scope": "window",
+      "default": "https://dsh.tvijo.com/api/dshrem/v1",
+      "class": "portable",
+      "label": {
+        "en": "Service address",
+        "ru": "Адрес сервиса"
+      },
+      "sensitive": true,
+      "protectedAs": "endpoint"
+    },
+    "tvijo.autoApply": {
+      "type": "boolean",
+      "scope": "window",
+      "default": true,
+      "class": "observed",
+      "label": {
+        "en": "Apply Quick Edit automatically",
+        "ru": "Применять Quick Edit автоматически"
+      }
+    },
+    "tvijo.autoCommit": {
+      "type": "string",
+      "scope": "window",
+      "default": "afterTask",
+      "class": "observed",
+      "label": {
+        "en": "Local auto-commit",
+        "ru": "Локальный автокоммит"
+      },
+      "enum": [
+        "afterTask",
+        "off"
+      ]
+    },
+    "tvijo.bridge.enabled": {
+      "type": "boolean",
+      "scope": "machine",
+      "default": false,
+      "class": "observed",
+      "label": {
+        "en": "Local bridge",
+        "ru": "Локальный мост"
+      },
+      "protectedAs": "connector"
+    },
+    "tvijo.browserAllowRoot": {
+      "type": "boolean",
+      "scope": "machine",
+      "default": false,
+      "class": "observed",
+      "label": {
+        "en": "Browser as root",
+        "ru": "Браузер под root"
+      },
+      "protectedAs": "rights"
+    },
+    "tvijo.browserNodePath": {
+      "type": "string",
+      "scope": "machine",
+      "default": "",
+      "class": "portable",
+      "label": {
+        "en": "Browser Node path",
+        "ru": "Путь Node для браузера"
+      },
+      "sensitive": true,
+      "protectedAs": "host_path"
+    },
+    "tvijo.colorTheme": {
+      "type": "string",
+      "scope": "window",
+      "default": "blue",
+      "class": "portable",
+      "label": {
+        "en": "Accent palette",
+        "ru": "Палитра"
+      },
+      "enum": [
+        "blue",
+        "violet",
+        "teal",
+        "amber",
+        "mono",
+        "spectrum"
+      ]
+    },
+    "tvijo.commitIdentity": {
+      "type": "string",
+      "scope": "window",
+      "default": "git",
+      "class": "portable",
+      "label": {
+        "en": "Commit identity",
+        "ru": "Автор коммитов"
+      },
+      "enum": [
+        "git",
+        "private",
+        "tvijo"
+      ]
+    },
+    "tvijo.model": {
+      "type": "string",
+      "scope": "window",
+      "default": "ds41f",
+      "class": "portable",
+      "label": {
+        "en": "Chat model",
+        "ru": "Модель чата"
+      },
+      "enum": [
+        "coding",
+        "auto",
+        "ds41f",
+        "glm53f",
+        "devstral",
+        "haiku55",
+        "gpt61sol",
+        "minimaxm4",
+        "kimik31",
+        "gemini4neon",
+        "sonnet55",
+        "gpt62sol",
+        "luna"
+      ]
+    },
+    "tvijo.ocrLanguages": {
+      "type": "string",
+      "scope": "machine",
+      "default": "eng+rus",
+      "class": "portable",
+      "label": {
+        "en": "OCR languages",
+        "ru": "Языки OCR"
+      },
+      "sensitive": true,
+      "protectedAs": "host"
+    },
+    "tvijo.orchestration.agentCount": {
+      "type": "number",
+      "scope": "machine",
+      "default": 3,
+      "class": "portable",
+      "label": {
+        "en": "Workers",
+        "ru": "Исполнителей"
+      },
+      "minimum": 3,
+      "maximum": 6
+    },
+    "tvijo.orchestration.controllerPath": {
+      "type": "string",
+      "scope": "machine",
+      "default": "",
+      "class": "portable",
+      "label": {
+        "en": "Controller path",
+        "ru": "Путь контроллера"
+      },
+      "sensitive": true,
+      "protectedAs": "host_path"
+    },
+    "tvijo.orchestration.enabled": {
+      "type": "boolean",
+      "scope": "machine",
+      "default": false,
+      "class": "observed",
+      "label": {
+        "en": "DSH Harness",
+        "ru": "DSH Harness"
+      },
+      "protectedAs": "consent"
+    },
+    "tvijo.orchestration.profile": {
+      "type": "string",
+      "scope": "machine",
+      "default": "dsh-harness",
+      "class": "portable",
+      "label": {
+        "en": "Harness profile",
+        "ru": "Профиль Harness"
+      },
+      "sensitive": true,
+      "enum": [
+        "dsh-harness"
+      ],
+      "protectedAs": "fixed"
+    },
+    "tvijo.orchestration.pythonPath": {
+      "type": "string",
+      "scope": "machine",
+      "default": "",
+      "class": "portable",
+      "label": {
+        "en": "Python path",
+        "ru": "Путь Python"
+      },
+      "sensitive": true,
+      "protectedAs": "host_path"
+    },
+    "tvijo.orchestration.reportFormat": {
+      "type": "string",
+      "scope": "machine",
+      "default": "both",
+      "class": "portable",
+      "label": {
+        "en": "Report format",
+        "ru": "Формат отчёта"
+      },
+      "enum": [
+        "light",
+        "dark",
+        "rainbow",
+        "both"
+      ]
+    },
+    "tvijo.orchestration.statePath": {
+      "type": "string",
+      "scope": "machine",
+      "default": "",
+      "class": "portable",
+      "label": {
+        "en": "State path",
+        "ru": "Путь состояния"
+      },
+      "sensitive": true,
+      "protectedAs": "host_path"
+    },
+    "tvijo.orchestration.workerPolicy": {
+      "type": "string",
+      "scope": "machine",
+      "default": "sol",
+      "class": "portable",
+      "label": {
+        "en": "Worker policy",
+        "ru": "Политика исполнителей"
+      },
+      "enum": [
+        "sol",
+        "sol-astra",
+        "sol-astra-claude",
+        "sol-claude"
+      ]
+    },
+    "tvijo.pack": {
+      "type": "string",
+      "scope": "window",
+      "default": "",
+      "class": "portable",
+      "label": {
+        "en": "Skill pack",
+        "ru": "Пакет навыков"
+      },
+      "sensitive": true,
+      "protectedAs": "catalog"
+    },
+    "tvijo.reasoningMethod": {
+      "type": "string",
+      "scope": "window",
+      "default": "evidence-first",
+      "class": "portable",
+      "label": {
+        "en": "Reasoning method",
+        "ru": "Метод рассуждения"
+      },
+      "enum": [
+        "evidence-first",
+        "plan-check",
+        "peer-review"
+      ]
+    },
+    "tvijo.service": {
+      "type": "string",
+      "scope": "window",
+      "default": "standard",
+      "class": "portable",
+      "label": {
+        "en": "Shared service",
+        "ru": "Общий сервис"
+      },
+      "sensitive": true,
+      "protectedAs": "catalog"
+    },
+    "tvijo.sessionArchive.autoSync": {
+      "type": "boolean",
+      "scope": "application",
+      "default": false,
+      "class": "observed",
+      "label": {
+        "en": "Archive chat automatically",
+        "ru": "Автоархив чата"
+      },
+      "protectedAs": "consent"
+    },
+    "tvijo.telegram.allowedServices": {
+      "type": "array",
+      "scope": "machine",
+      "default": [],
+      "class": "portable",
+      "label": {
+        "en": "Allowed services",
+        "ru": "Разрешённые службы"
+      },
+      "sensitive": true,
+      "protectedAs": "connector"
+    },
+    "tvijo.telegram.enabled": {
+      "type": "boolean",
+      "scope": "machine",
+      "default": false,
+      "class": "observed",
+      "label": {
+        "en": "Telegram connector",
+        "ru": "Telegram-коннектор"
+      },
+      "protectedAs": "connector"
+    },
+    "tvijo.telegram.ownerId": {
+      "type": "string",
+      "scope": "machine",
+      "default": "",
+      "class": "portable",
+      "label": {
+        "en": "Telegram owner",
+        "ru": "Владелец Telegram"
+      },
+      "sensitive": true,
+      "protectedAs": "connector"
+    },
+    "tvijo.workspaceContext": {
+      "type": "string",
+      "scope": "window",
+      "default": "ask",
+      "class": "observed",
+      "label": {
+        "en": "Project context",
+        "ru": "Контекст проекта"
+      },
+      "enum": [
+        "ask",
+        "on",
+        "off"
+      ]
+    },
+    "tvijo.workspaceContextMaxBytes": {
+      "type": "number",
+      "scope": "window",
+      "default": 200000,
+      "class": "portable",
+      "label": {
+        "en": "Context size limit",
+        "ru": "Предел контекста"
+      },
+      "minimum": 4096,
+      "maximum": 1000000
+    }
+  },
+  "protected": {
+    "tvijo.apiBase": "endpoint",
+    "tvijo.agentDefaultAccess": "rights",
+    "tvijo.allowRootExtraAccess": "rights",
+    "tvijo.browserAllowRoot": "rights",
+    "tvijo.bridge.enabled": "connector",
+    "tvijo.telegram.enabled": "connector",
+    "tvijo.telegram.ownerId": "connector",
+    "tvijo.telegram.allowedServices": "connector",
+    "tvijo.sessionArchive.autoSync": "consent",
+    "tvijo.orchestration.enabled": "consent",
+    "tvijo.agentReview.claudeEnabled": "consent",
+    "tvijo.orchestration.controllerPath": "host_path",
+    "tvijo.orchestration.pythonPath": "host_path",
+    "tvijo.orchestration.statePath": "host_path",
+    "tvijo.browserNodePath": "host_path",
+    "tvijo.pack": "catalog",
+    "tvijo.service": "catalog",
+    "tvijo.orchestration.profile": "fixed",
+    "tvijo.ocrLanguages": "host"
+  },
+  "why": {
+    "tvijo.agentMaxSteps": {
+      "en": "Bounds how many tool steps one task may take.",
+      "ru": "Ограничивает число шагов инструментов в одной задаче."
+    },
+    "tvijo.agentBudgetUsd": {
+      "en": "Task ceiling for this run only; it is not an account budget and not a guarantee of success.",
+      "ru": "Потолок задачи только на этот запуск; это не бюджет аккаунта и не гарантия результата."
+    },
+    "tvijo.agentAutoRun": {
+      "en": "Runs only literal allowlisted commands after the rules scan; sudo, destructive Git and push still ask.",
+      "ru": "Выполняет только разрешённые буквальные команды после проверки правил; sudo, разрушительный Git и push по-прежнему спрашивают."
+    },
+    "tvijo.agentAutoApply": {
+      "en": "Saves eligible Agent edits to disk before checks; Plan refuses writes.",
+      "ru": "Сохраняет допустимые правки агента на диск до проверок; Plan запрещает запись."
+    },
+    "tvijo.autoApply": {
+      "en": "Applies Quick Edit after the diff opens; the change stays in the unsaved editor buffer.",
+      "ru": "Применяет Quick Edit после открытия diff; правка остаётся в несохранённом буфере."
+    },
+    "tvijo.autoCommit": {
+      "en": "Local commits of Tvijo-owned edits only; never pushes.",
+      "ru": "Локальные коммиты только собственных правок Tvijo; никогда не push."
+    },
+    "tvijo.workspaceContext": {
+      "en": "Controls bounded project context sharing; ask remembers your consent.",
+      "ru": "Управляет передачей ограниченного контекста проекта; ask запоминает согласие."
+    },
+    "tvijo.reasoningMethod": {
+      "en": "Selects the requested reasoning workflow; no quality or savings guarantee.",
+      "ru": "Выбирает метод рассуждения; не гарантирует качество или экономию."
+    },
+    "tvijo.agentMode": {
+      "en": "Chat routing only; local Agent steps stay single mode.",
+      "ru": "Только маршрутизация чата; шаги локального агента остаются single."
+    },
+    "tvijo.agentModel": {
+      "en": "Model for each local Agent or Plan step; unavailable routes are refused.",
+      "ru": "Модель для каждого шага локального агента или Plan; недоступные маршруты отклоняются."
+    },
+    "tvijo.agentDetails": {
+      "en": "How much of the Agent run the chat shows; compact keeps rows collapsed.",
+      "ru": "Сколько деталей показывает чат; compact сворачивает строки."
+    },
+    "tvijo.orchestration.workerPolicy": {
+      "en": "Installed workers only; Claude needs a separately verified provider and quota.",
+      "ru": "Только установленные исполнители; Claude требует отдельно проверенного провайдера и квоты."
+    },
+    "tvijo.orchestration.agentCount": {
+      "en": "Number of workers for one Harness task; readiness is checked before start.",
+      "ru": "Число исполнителей на одну задачу Harness; готовность проверяется до запуска."
+    },
+    "tvijo.orchestration.reportFormat": {
+      "en": "Report theme only; it does not change task scope.",
+      "ru": "Только оформление отчёта; область задачи не меняется."
+    },
+    "tvijo.workspaceContextMaxBytes": {
+      "en": "Upper bound for collected project context; the server window may be smaller.",
+      "ru": "Верхний предел собранного контекста; окно сервера может быть меньше."
+    }
+  },
+  "profiles": [
+    {
+      "id": "manual",
+      "label": {
+        "en": "Manual / supervised",
+        "ru": "Ручной / обучение"
+      },
+      "summary": {
+        "en": "Review every edit and command. A short task with a small budget, nothing runs automatically.",
+        "ru": "Проверка каждой правки и команды. Короткая задача с небольшим бюджетом, ничего не выполняется автоматически."
+      },
+      "settings": {
+        "tvijo.agentMaxSteps": 30,
+        "tvijo.agentBudgetUsd": 1,
+        "tvijo.agentAutoRun": false,
+        "tvijo.agentAutoApply": false,
+        "tvijo.autoApply": false,
+        "tvijo.autoCommit": "off",
+        "tvijo.workspaceContext": "ask",
+        "tvijo.agentDetails": "expanded"
+      },
+      "requires": [],
+      "confirmations": []
+    },
+    {
+      "id": "balanced",
+      "label": {
+        "en": "Balanced",
+        "ru": "Сбалансированный"
+      },
+      "summary": {
+        "en": "Approved commands run automatically, edits stay for review. The everyday profile.",
+        "ru": "Разрешённые команды выполняются автоматически, правки остаются на проверку. Повседневный профиль."
+      },
+      "settings": {
+        "tvijo.agentAutoRun": true,
+        "tvijo.agentAutoApply": false,
+        "tvijo.autoApply": true,
+        "tvijo.autoCommit": "off",
+        "tvijo.agentMaxSteps": 60,
+        "tvijo.agentBudgetUsd": 2,
+        "tvijo.workspaceContext": "ask",
+        "tvijo.agentDetails": "expanded"
+      },
+      "requires": [],
+      "confirmations": []
+    },
+    {
+      "id": "full-auto",
+      "label": {
+        "en": "Bounded full auto",
+        "ru": "Полный автомат в границах"
+      },
+      "summary": {
+        "en": "Automatic approved commands and edits inside one task. Bounded automation, not a privilege bypass: access, endpoint, bridges and budgets for the account are not changed.",
+        "ru": "Авто разрешённых команд и правок в одной задаче. Автоматизация в границах, а не обход прав: доступ, адрес сервиса, мосты и бюджет аккаунта не меняются."
+      },
+      "settings": {
+        "tvijo.agentAutoRun": true,
+        "tvijo.agentAutoApply": true,
+        "tvijo.autoApply": true,
+        "tvijo.autoCommit": "afterTask",
+        "tvijo.agentMaxSteps": 100,
+        "tvijo.agentBudgetUsd": 2,
+        "tvijo.agentDetails": "compact",
+        "tvijo.workspaceContext": "ask"
+      },
+      "requires": [],
+      "confirmations": []
+    },
+    {
+      "id": "research",
+      "label": {
+        "en": "Research / audit",
+        "ru": "Исследование / аудит"
+      },
+      "summary": {
+        "en": "Read-only Plan or Chat with evidence first. Writes, commands and commits stay off; project context is not shared unless you switch it on.",
+        "ru": "Только Plan или Chat без записи, сначала факты. Запись, команды и коммиты выключены; контекст проекта не передаётся, пока вы его не включите."
+      },
+      "settings": {
+        "tvijo.reasoningMethod": "evidence-first",
+        "tvijo.agentMode": "single",
+        "tvijo.agentModel": "ds41f",
+        "tvijo.workspaceContext": "off",
+        "tvijo.agentAutoRun": false,
+        "tvijo.agentAutoApply": false,
+        "tvijo.autoApply": false,
+        "tvijo.autoCommit": "off",
+        "tvijo.agentMaxSteps": 60,
+        "tvijo.agentBudgetUsd": 1,
+        "tvijo.agentDetails": "expanded"
+      },
+      "requires": [],
+      "confirmations": []
+    },
+    {
+      "id": "quality",
+      "label": {
+        "en": "Quality / complex change",
+        "ru": "Качество / сложный рефакторинг"
+      },
+      "summary": {
+        "en": "Plan, verify and review diffs with a peer review. Larger task ceiling; edits still wait for your review.",
+        "ru": "План, проверки и diff с независимым ревью. Больший потолок задачи; правки по-прежнему ждут вашей проверки."
+      },
+      "settings": {
+        "tvijo.reasoningMethod": "peer-review",
+        "tvijo.agentMode": "council",
+        "tvijo.agentModel": "ds41f",
+        "tvijo.agentAutoRun": true,
+        "tvijo.agentAutoApply": false,
+        "tvijo.autoApply": false,
+        "tvijo.autoCommit": "off",
+        "tvijo.agentMaxSteps": 100,
+        "tvijo.agentBudgetUsd": 5,
+        "tvijo.workspaceContext": "ask",
+        "tvijo.agentDetails": "expanded"
+      },
+      "requires": [],
+      "confirmations": []
+    },
+    {
+      "id": "durable-team",
+      "label": {
+        "en": "Durable team / setup required",
+        "ru": "Долгая задача / нужна настройка"
+      },
+      "summary": {
+        "en": "Three installed workers on the project host. Readiness is checked first and DSH Harness is enabled separately by you; nothing is installed or shared with website accounts.",
+        "ru": "Три установленных исполнителя на хосте проекта. Сначала проверяется готовность, DSH Harness вы включаете отдельно; ничего не устанавливается и не передаётся аккаунтам сайта."
+      },
+      "settings": {
+        "tvijo.orchestration.workerPolicy": "sol",
+        "tvijo.orchestration.agentCount": 3,
+        "tvijo.orchestration.reportFormat": "both",
+        "tvijo.agentMaxSteps": 100,
+        "tvijo.agentBudgetUsd": 5,
+        "tvijo.agentAutoRun": true,
+        "tvijo.agentAutoApply": false,
+        "tvijo.autoApply": false,
+        "tvijo.autoCommit": "off",
+        "tvijo.agentDetails": "expanded"
+      },
+      "requires": [
+        "orchestration_readiness"
+      ],
+      "confirmations": [
+        "orchestration_enable_is_manual"
+      ]
+    }
+  ],
+  "sha256": "fb3f3e38735c11ae8765528c5b13418b5cef22732c5696d0c1f74b7bd1dd2638"
+}

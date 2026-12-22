@@ -42,9 +42,10 @@ def build(repo, output):
                 "package.json", "extension.js", "workspace.js",
                 "README.md", "CHANGELOG.md", "PRIVACY.md",
                 "package.nls.json", "package.nls.ru.json", "package.nls.uk.json", "settings.example.json",
-                "media/learning-guide.html",
+                "media/learning-guide.html", "SETTINGS-PROFILES.md",
             }
             or (rel.parts[0] == "lib" and rel.suffix == ".js")
+            or rel.as_posix() == "lib/settings-contract.json"
             or (rel.parts[0] == "media" and rel.suffix in {".svg", ".png", ".jpg"})
         )
         if not allowed:

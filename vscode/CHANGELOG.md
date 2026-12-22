@@ -1,3 +1,11 @@
+## 0.10.52 — 2026-12-22 UTC (local VSIX candidate)
+
+- **Recommended profiles you can apply.** Six typed profiles (Manual, Balanced, Bounded full auto, Research, Quality, Durable team) show a current → recommended diff with scope and reason, and apply only the listed User settings after one explicit confirmation. Access, service endpoint, bridges, archive consent and the Harness switch are never changed.
+- **Undo restores only what the profile changed.** Previous stored values stay on this host; Undo restores a key only while it still holds the applied value, so a later edit is never overwritten.
+- **Import is a closed list.** A versioned audit, a recommendation or a small settings.json can be imported: unknown keys are dropped, protected keys refused, URLs, machine paths and credential-shaped values rejected, and the file capped at 64 KB.
+- **Six presets as plain JSON.** Export all presets with stable IDs and a contract version for audits; no host paths, tokens or account IDs.
+- **Ask Advisor opens the website form.** Nothing is uploaded automatically; the browser form asks for a deliberate paste and shows exactly what will be sent.
+
 ## 0.10.51 — 2026-12-21 UTC (local VSIX candidate)
 
 - **BYOK payer shows its route.** The connection picker now shows the provider, model alias and key last4, so OpenRouter and DeepInfra connections are distinguishable before selection.
