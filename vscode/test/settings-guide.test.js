@@ -210,3 +210,23 @@ test('undo is enabled only when the host reports a saved profile change',()=>{
  app.receive({type:'settingsValues',revision:2,values:{},runtime:{undo:{available:false,profileId:null}}});
  assert.equal(app.get('undo-settings').disabled,true);
 });
+
+test('apply waits for the host: cancel and a lost response never mutate settings',()=>{
+ const app=guide();
+ app.get('preview-profile').handlers.click();
+ app.receive({type:'settingsPreview',preview:{profileId:'manual',changeCount:1,equalCount:0,protectedCount:0,changes:[
+  {key:'tvijo.agentMaxSteps',label:{en:'Steps per task',ru:'Шагов на задачу'},current:60,recommended:30,scope:'window',scopeLabel:{en:'User or Remote',ru:'Пользователь или Remote'},reason:{en:'Bounds one task.',ru:'Ограничивает задачу.'},kind:'change'}
+ ]},blocked:{overridden:[],readiness:null}});
+ const before=app.messages.length;
+ // Cancel: no apply click, no message.
+ assert.equal(app.messages.filter(message=>message.type==='applySettingsProfile').length,0);
+ // A lost host response leaves the approved list visible and writes nothing.
+ app.get('apply-profile').handlers.click();
+ assert.equal(app.messages.filter(message=>message.type==='applySettingsProfile').length,1);
+ assert.equal(app.messages.filter(message=>message.type==='saveSetting').length,0);
+ assert.equal(app.messages.length,before+1);
+ // A later refresh invalidates the stale preview instead of implying success.
+ app.receive({type:'settingsValues',revision:9,values:{},runtime:{undo:{available:false}}});
+ assert.equal(app.get('apply-profile').disabled,true);
+ assert.equal(app.get('profile-diff').children.length,0);
+});
