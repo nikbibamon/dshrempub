@@ -141,3 +141,14 @@ test('sol-claude displays the triad and an unadvertised policy is unavailable wi
  app.receive({type:'settingsValues',revision:1,values:{'tvijo.orchestration.workerPolicy':'sol-claude'},runtime:{orchestration:{policies:[{id:'sol-claude',available:true}]}}});
  assert.equal(app.input('tvijo.orchestration.workerPolicy').children.find(n=>n.value==='sol-claude').disabled,undefined);
 });
+
+test('profile actions emit only fixed messages and do not apply settings',()=>{
+ const app=guide();
+ for(const [id,type] of [['preset','previewSettingsPreset'],['export-settings','exportSettingsAudit'],['copy-settings','copySettingsAudit']]){
+  app.get(id).handlers.click();
+  assert.equal(JSON.stringify(app.messages.at(-1)),JSON.stringify({type}));
+ }
+ assert.equal(app.messages.some(m=>m.type==='saveSetting'),false);
+ app.get('language').handlers.click();
+ assert.match(app.get('preset').textContent,/пресеты/);
+});
