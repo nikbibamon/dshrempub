@@ -84,7 +84,17 @@ class ReleaseCheckTests(unittest.TestCase):
         self.assertTrue(result['prepared_assets_checked'])
 
     def test_native_editor_fields_and_public_links_are_validated(self):
-        native = deepcopy(self.data['native_editor'])
+        # The optional native-editor block is not part of the live extension
+        # catalog, so the fixture is local rather than copied from the file.
+        native = {
+            'channel': 'native-editor', 'version': '1.140.07215',
+            'embedded_extension': '0.10.25', 'status': 'pre-release',
+            'published_at': '2026-10-26T20:51:00Z',
+            'download': 'https://dsh.tvijo.com/download',
+            'receipt': 'https://github.com/nikbibamon/tvijocode/releases/download/1.140.07215/BUILD_RECEIPT.json',
+            'article': {'en': 'https://tvijo.com/wiki/remote-ssh/', 'ru': 'https://tvijo.com/wiki/ru/remote-ssh/'},
+            'not_verified': ['Windows SSH connection was not tested.'],
+        }
         invalid = [
             None,
             {**native, 'unrecognized': 'extra'},
