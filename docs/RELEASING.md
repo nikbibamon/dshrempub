@@ -39,3 +39,20 @@ announce the package version. After publishing, the same CHANGELOG entry goes to
 the git tag and GitHub release notes, the Marketplace version, and the site metadata
 (`releases/tvijo-extension.json`: `latest_version`, `publication`, `features`). A surface that
 shows an older version than Marketplace is a defect, not a "later" task.
+
+## Release catalog is a verbatim copy of the live site catalog
+
+`releases/tvijo-extension.json` must be **byte-identical** to the live catalog
+`ai_os/dshrem_gateway/extension-release.json` in `nikbibamon/aios`. The site
+serves the aios file; this repository keeps the same bytes so a release check,
+a diff or an audit reads the same facts in both places. After every publication:
+
+```bash
+cp /path/to/aios/ai_os/dshrem_gateway/extension-release.json releases/tvijo-extension.json
+cmp releases/tvijo-extension.json /path/to/aios/ai_os/dshrem_gateway/extension-release.json
+```
+
+A differing byte, a different `latest_version`, or a release row present in only
+one copy is a defect. Candidate-only rows and a `native_editor` block belong in
+the aios publication commit or in git history, not in this catalog.
+
