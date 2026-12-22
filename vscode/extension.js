@@ -2542,12 +2542,63 @@ function activate(context) {
     catch { values['tvijo.apiBase'] = L('Invalid service URL', 'Некорректный адрес сервиса'); }
     return values;
   }
+  const SETTINGS_UNDO = 'tvijo.settingsUndo.v1';
+  const settingsProfiles = () => require('./lib/settings-profiles');
+  // Explicit (stored) values only: undo must remove an override, not invent one.
+  function explicitSettings(keys) {
+    const config = vscode.workspace.getConfiguration('tvijo');
+    const values = {};
+    for (const key of keys) {
+      const inspected = config.inspect?.(key.slice('tvijo.'.length));
+      values[key] = inspected ? inspected.globalValue : undefined;
+    }
+    return values;
+  }
+  function overriddenSettings(keys) {
+    const config = vscode.workspace.getConfiguration('tvijo');
+    return require('./lib/settings-apply').blockedByWorkspace(keys.map(key => ({ key })), key => config.inspect?.(key.slice('tvijo.'.length)));
+  }
+  // Serialized with the card editor. A failed write rolls back what this call
+  // already wrote, so a profile never leaves a half-applied set.
+  async function writeSettings(changes) {
+    const config = vscode.workspace.getConfiguration('tvijo');
+    const before = explicitSettings(changes.map(change => change.key));
+    const plan = changes.map(change => ({ ...change, previous: before[change.key] }));
+    return require('./lib/settings-apply').applyWithRollback(plan, {
+      serialize: work => settingsWriteQueue(work),
+      update: (key, value) => config.update(key.slice('tvijo.'.length), value, vscode.ConfigurationTarget.Global),
+    });
+  }
+  function readinessProblem(plan) {
+    if (!plan.requires.includes('orchestration_readiness')) return null;
+    const probe = settingsHostProbe?.signature === settingsHostSignature() ? settingsHostProbe.public : null;
+    const policy = plan.changes.find(change => change.key === 'tvijo.orchestration.workerPolicy')?.value;
+    if (!probe) return L('Check installed workers first: the host readiness probe has not run.','Сначала проверьте установленных исполнителей: проверка готовности хоста не запускалась.');
+    if (probe.setupRequired) return L('The selected host is not set up for DSH Harness. Run Check setup, then preview again.','Выбранный хост не настроен для DSH Harness. Выполните «Проверить настройку» и повторите предпросмотр.');
+    if (!probe.policies?.some(item => item.id === policy && item.available)) return L('The selected worker policy is unavailable on this host. Choose an available policy.','Выбранная политика исполнителей недоступна на этом хосте. Выберите доступную.');
+    return null;
+  }
+  async function applySettingsChanges(changes, { title, source }) {
+    if (!changes.length) { vscode.window.showInformationMessage(L('Nothing to change.','Менять нечего.')); return 0; }
+    const overridden = overriddenSettings(changes.map(change => change.key));
+    if (overridden.length) {
+      vscode.window.showWarningMessage(L('Workspace settings override these keys. Nothing was changed: ','Рабочая область переопределяет эти настройки. Ничего не изменено: ') + overridden.join(', '));
+      return 0;
+    }
+    const accepted = await vscode.window.showWarningMessage(title, { modal: true }, L('Apply','Применить'));
+    if (accepted !== L('Apply','Применить')) return 0;
+    ensureIdle();
+    const applied = await writeSettings(changes);
+    await context.globalState.update(SETTINGS_UNDO, { profileId: source, appliedAt: new Date().toISOString(), entries: applied });
+    return applied.length;
+  }
   async function settingsRuntime() {
     const current=identity;
     const configured=current?.scope ? !!(local.botConfig(current.scope).ownerId && await context.secrets.get(`tvijo.telegram.token.${current.scope}`)) : false;
     const ocr=await require('./lib/settings-controls').installedOcrLanguages();
     const loaded=cache=>identity && cache?.base===identity.base && cache?.token===identity.token ? cache.data : [];
     return {telegram:{configured:current===identity&&configured,running:!!customerBot?.running},ocr,sharedProject:!!(identity?.scope&&shared.selection(identity.scope)),
+      undo:{available:!!context.globalState.get(SETTINGS_UNDO),profileId:context.globalState.get(SETTINGS_UNDO)?.profileId||null},
       orchestration:settingsHostProbe?.signature===settingsHostSignature()?settingsHostProbe.public:null,
       packs:loaded(settingsPackCatalogue).map(pack=>({id:pack.id,title:pack.title,summary:pack.summary,...(pack.category?{category:pack.category}:{})})),
       services:loaded(settingsServiceCatalogue).filter(item=>typeof item.id==='string').map(item=>({id:item.id,name:item.name||item.id,description:item.description||''}))};
@@ -2617,6 +2668,102 @@ function activate(context) {
           await trackPermissionUpdate(permissionSetting && applyHere ? run : null, update);
           await refresh();
           await postChatState(permissionMessage);
+        } else if (message?.type === 'previewSettingsProfile' && typeof message.profileId === 'string') {
+          const profiles = settingsProfiles();
+          const preview = profiles.diff(settingsValues(), message.profileId, { locale: uiLocale() });
+          const plan = profiles.applyPlan(settingsValues(), message.profileId);
+          const overridden = overriddenSettings(plan.changes.map(change => change.key));
+          const readiness = readinessProblem(plan);
+          await panel.webview.postMessage({ type: 'settingsPreview', preview, blocked: { overridden, readiness } });
+        } else if (message?.type === 'applySettingsProfile' && typeof message.profileId === 'string') {
+          const profiles = settingsProfiles();
+          const plan = profiles.applyPlan(settingsValues(), message.profileId);
+          // The webview approved a specific list; a value edited meanwhile aborts cleanly.
+          const changedSincePreview = require('./lib/settings-apply').drifted(plan.changes, message.expected || {});
+          if (changedSincePreview.length) {
+            await panel.webview.postMessage({ type: 'settingsApplyFailed', reason: 'concurrent_change', keys: changedSincePreview });
+            return;
+          }
+          const readiness = readinessProblem(plan);
+          if (readiness) {
+            await panel.webview.postMessage({ type: 'settingsApplyFailed', reason: 'not_ready', detail: readiness });
+            return;
+          }
+          const label = plan.profileId;
+          const count = plan.changes.length;
+          try {
+            const applied = await applySettingsChanges(plan.changes, {
+              source: plan.profileId,
+              title: L(`Apply ${count} settings for "${label}"? Access, endpoint, bridges, archive consent and the Harness switch stay untouched.`, `Применить ${count} настроек профиля «${label}»? Доступ, адрес сервиса, мосты, согласие архива и переключатель Harness не меняются.`),
+            });
+            await panel.webview.postMessage({ type: 'settingsApplied', profileId: plan.profileId, count: applied });
+            if (applied) vscode.window.showInformationMessage(L('Settings applied. Undo restores the previous values.','Настройки применены. «Отменить» вернёт прежние значения.'));
+          } catch (error) {
+            report(error);
+            await panel.webview.postMessage({ type: 'settingsApplyFailed', reason: 'write_failed', detail: String(error?.message || error) });
+          }
+          await refresh();
+        } else if (message?.type === 'undoSettingsChange') {
+          const record = context.globalState.get(SETTINGS_UNDO);
+          const entries = Array.isArray(record?.entries) ? record.entries : [];
+          if (!entries.length) { await panel.webview.postMessage({ type: 'settingsUndone', restored: 0, skipped: [] }); return; }
+          ensureIdle();
+          const profiles = settingsProfiles();
+          const plan = profiles.undoPlan(entries, explicitSettings(entries.map(entry => entry.key)));
+          if (!plan.restore.length) {
+            await panel.webview.postMessage({ type: 'settingsUndone', restored: 0, skipped: plan.skipped });
+            vscode.window.showWarningMessage(L('Nothing was restored: these settings changed after the profile was applied.','Ничего не восстановлено: настройки изменились после применения профиля.'));
+            return;
+          }
+          const accepted = await vscode.window.showWarningMessage(
+            L(`Restore ${plan.restore.length} previous values? Settings changed since then are kept.`, `Вернуть прежние значения: ${plan.restore.length}? Изменённые после этого настройки останутся.`),
+            { modal: true }, L('Undo','Отменить'));
+          if (accepted !== L('Undo','Отменить')) return;
+          const config = vscode.workspace.getConfiguration('tvijo');
+          for (const item of plan.restore) {
+            await config.update(item.key.slice('tvijo.'.length), item.value === null ? undefined : item.value, vscode.ConfigurationTarget.Global);
+          }
+          await context.globalState.update(SETTINGS_UNDO, undefined);
+          await panel.webview.postMessage({ type: 'settingsUndone', restored: plan.restore.length, skipped: plan.skipped });
+          await refresh();
+        } else if (message?.type === 'importSettingsJson') {
+          const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { JSON: ['json'] }, openLabel: L('Import settings JSON','Импорт JSON настроек') });
+          if (!picked?.length) return;
+          const bytes = await vscode.workspace.fs.readFile(picked[0]);
+          if (bytes.byteLength > 64 * 1024) {
+            vscode.window.showErrorMessage(L('The file is larger than 64 KB. Import a settings audit or a small settings.json.','Файл больше 64 КБ. Импортируйте отчёт о настройках или небольшой settings.json.'));
+            return;
+          }
+          const parsed = settingsProfiles().parseImport(Buffer.from(bytes).toString('utf8'));
+          if (!parsed.ok) {
+            await panel.webview.postMessage({ type: 'settingsImportFailed', reason: parsed.error });
+            vscode.window.showErrorMessage(L('Import refused: ','Импорт отклонён: ') + parsed.error);
+            return;
+          }
+          const current = settingsValues();
+          const changes = Object.entries(parsed.settings).map(([key, value]) => ({ key, value, previous: current[key] }));
+          const applied = await applySettingsChanges(changes, {
+            source: 'import',
+            title: L(`Import ${changes.length} settings from ${parsed.format}? Unknown keys are dropped and protected keys are refused.`, `Импортировать ${changes.length} настроек (${parsed.format})? Неизвестные ключи отбрасываются, защищённые отклоняются.`),
+          });
+          await panel.webview.postMessage({ type: 'settingsImported', applied, dropped: parsed.dropped.length, refused: parsed.refused });
+          await refresh();
+        } else if (message?.type === 'exportSettingsPresets') {
+          const document = JSON.stringify(settingsProfiles().presetsDocument(), null, 2) + '\n';
+          const uri = await vscode.window.showSaveDialog({ filters: { JSON: ['json'] }, saveLabel: L('Export six presets','Экспорт шести пресетов') });
+          if (uri) {
+            await vscode.workspace.fs.writeFile(uri, Buffer.from(document, 'utf8'));
+            vscode.window.showInformationMessage(L('Presets saved. They are previews, not grants.','Пресеты сохранены. Это предпросмотр, а не выдача прав.'));
+          }
+        } else if (message?.type === 'askSettingsAdvisor') {
+          // No audit is uploaded here: the browser form asks for a deliberate paste.
+          const base = new URL(settingsValues()['tvijo.apiBase'] || 'https://dsh.tvijo.com/api/dshrem/v1');
+          const origin = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname) ? 'https://platform.tvijo.com' : base.origin;
+          await vscode.env.openExternal(vscode.Uri.parse(origin + '/remdesk/settings#advisor'));
+        } else if (message?.type === 'openSettingsKnowledge') {
+          const link = new URL('https://dsh.tvijo.com/knowledge/settings-explained');
+          link.searchParams.set('lang', uiLocale());
+          await vscode.env.openExternal(vscode.Uri.parse(link.toString()));
         } else if (message?.type === 'exportSettingsAudit' || message?.type === 'copySettingsAudit') {
           // Re-read effective values on the extension host; never trust webview-supplied values.
           const audit = require('./lib/settings-profiles').settingsAudit(settingsValues());
@@ -2631,12 +2778,6 @@ function activate(context) {
               vscode.window.showInformationMessage(L('Settings audit saved. Review before sharing.', 'Отчёт о настройках сохранён. Проверьте перед отправкой.'));
             }
           }
-        } else if (message?.type === 'previewSettingsPreset') {
-          const items = require('./lib/settings-profiles').presets.map(p=>({
-            label: L(p.en,p.ru),description:L(p.descriptionEn,p.descriptionRu),preset:p
-          }));
-          const selected = await vscode.window.showQuickPick(items,{title:L('Recommended settings · preview only','Рекомендуемые настройки · только предпросмотр')});
-          if(selected) await showDocument('json',JSON.stringify(selected.preset.settings,null,2)+'\n');
         } else if (message?.type === 'openSetting' && typeof message.key === 'string' && Object.hasOwn(settingProperties(), message.key)) {
           await vscode.commands.executeCommand(vscode.env.remoteName && settingProperties()[message.key].scope==='machine' ? 'workbench.action.openRemoteSettings' : 'workbench.action.openSettings', '@id:' + message.key);
         } else if (message?.type === 'guideAction' && typeof message.id === 'string' && Object.hasOwn(GUIDE_ACTIONS, message.id)) {

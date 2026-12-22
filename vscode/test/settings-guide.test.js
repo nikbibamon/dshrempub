@@ -142,13 +142,71 @@ test('sol-claude displays the triad and an unadvertised policy is unavailable wi
  assert.equal(app.input('tvijo.orchestration.workerPolicy').children.find(n=>n.value==='sol-claude').disabled,undefined);
 });
 
-test('profile actions emit only fixed messages and do not apply settings',()=>{
+test('profiles render six options and preview a typed diff without saving anything',()=>{
  const app=guide();
- for(const [id,type] of [['preset','previewSettingsPreset'],['export-settings','exportSettingsAudit'],['copy-settings','copySettingsAudit']]){
+ const select=app.get('profile-select');
+ assert.equal(select.children.length,6);
+ assert.deepEqual(select.children.map(option=>option.value),['manual','balanced','full-auto','research','quality','durable-team']);
+ assert.equal(select.value,'manual');
+ assert.equal(app.get('apply-profile').disabled,true);
+ app.get('preview-profile').handlers.click();
+ assert.equal(app.messages.at(-1).type,'previewSettingsProfile');
+ assert.equal(app.messages.at(-1).profileId,'manual');
+ app.receive({type:'settingsPreview',preview:{
+  profileId:'manual',changeCount:2,equalCount:0,protectedCount:1,
+  changes:[
+   {key:'tvijo.agentMaxSteps',label:{en:'Steps per task',ru:'Шагов на задачу'},current:60,recommended:30,scope:'window',scopeLabel:{en:'User or Remote',ru:'Пользователь или Remote'},reason:{en:'Bounds one task.',ru:'Ограничивает задачу.'},kind:'change'},
+   {key:'tvijo.orchestration.enabled',label:{en:'DSH Harness',ru:'DSH Harness'},current:false,recommended:false,scope:'machine',scopeLabel:{en:'User or Remote (not Workspace)',ru:'Пользователь или Remote (не Workspace)'},reason:{en:'Consent stays yours.',ru:'Согласие остаётся вашим.'},kind:'protected',protectedAs:'consent'},
+   {key:'tvijo.agentAutoRun',label:{en:'Run approved commands',ru:'Выполнять разрешённые команды'},current:false,recommended:false,scope:'window',scopeLabel:{en:'User or Remote',ru:'Пользователь или Remote'},reason:{en:'Stays off.',ru:'Остаётся выключенным.'},kind:'equal'}
+  ]},blocked:{overridden:[],readiness:null}});
+ const rows=app.get('profile-diff').children;
+ assert.equal(rows.length,3);
+ assert.equal(rows[0].attrs['data-key'],'tvijo.agentMaxSteps');
+ assert.ok(rows[0].children[1].textContent.includes('60 → 30'));
+ assert.ok(rows[0].children[2].textContent.includes('Scope: User or Remote'));
+ assert.ok(rows[1].children[1].textContent.startsWith('🔒'));
+ assert.equal(app.get('apply-profile').disabled,false);
+ assert.equal(app.messages.some(message=>message.type==='saveSetting'),false);
+ app.get('apply-profile').handlers.click();
+ const applied=app.messages.at(-1);
+ assert.equal(applied.type,'applySettingsProfile');
+ assert.equal(applied.profileId,'manual');
+ assert.equal(JSON.stringify(applied.expected),JSON.stringify({'tvijo.agentMaxSteps':60}));
+ assert.equal(app.messages.some(message=>message.type==='saveSetting'),false);
+});
+
+test('blocked previews disable apply and show the exact reason',()=>{
+ const app=guide();
+ app.get('preview-profile').handlers.click();
+ app.receive({type:'settingsPreview',preview:{profileId:'balanced',changeCount:3,equalCount:0,protectedCount:0,changes:[]},blocked:{overridden:['tvijo.agentMaxSteps'],readiness:null}});
+ assert.equal(app.get('apply-profile').disabled,true);
+ assert.match(app.get('profile-status').textContent,/Workspace overrides/);
+ app.receive({type:'settingsPreview',preview:{profileId:'durable-team',changeCount:1,equalCount:0,protectedCount:0,changes:[]},blocked:{overridden:[],readiness:'Check installed workers first.'}});
+ assert.equal(app.get('apply-profile').disabled,true);
+ assert.match(app.get('profile-status').textContent,/installed workers/);
+});
+
+test('undo, import, export and advisor use fixed messages and localized labels',()=>{
+ const app=guide({locale:'ru'});
+ for(const [id,type] of [['preview-profile','previewSettingsProfile'],['undo-settings','undoSettingsChange'],['export-presets','exportSettingsPresets'],['import-settings','importSettingsJson'],['ask-advisor','askSettingsAdvisor'],['export-settings','exportSettingsAudit'],['copy-settings','copySettingsAudit'],['knowledge-settings','openSettingsKnowledge']]){
   app.get(id).handlers.click();
-  assert.equal(JSON.stringify(app.messages.at(-1)),JSON.stringify({type}));
+  assert.equal(app.messages.at(-1).type,type,id);
  }
- assert.equal(app.messages.some(m=>m.type==='saveSetting'),false);
- app.get('language').handlers.click();
- assert.match(app.get('preset').textContent,/пресеты/);
+ assert.match(app.get('profiles-title').textContent,/Рекомендуемые профили/);
+ assert.equal(app.get('profile-select').children[0].textContent,'Ручной / обучение');
+ assert.match(app.get('ask-advisor').textContent,/советника/);
+ app.receive({type:'settingsUndone',restored:2,skipped:[]});
+ assert.match(app.get('profile-status').textContent,/Восстановлено/);
+ app.receive({type:'settingsApplyFailed',reason:'concurrent_change',keys:['tvijo.agentMaxSteps']});
+ assert.match(app.get('profile-status').textContent,/изменились/);
+ app.receive({type:'settingsImported',applied:3,dropped:2,refused:[{key:'tvijo.apiBase',reason:'protected:endpoint'}]});
+ assert.match(app.get('profile-status').textContent,/Импортировано настроек: 3/);
+});
+
+test('undo is enabled only when the host reports a saved profile change',()=>{
+ const app=guide();
+ app.receive({type:'settingsValues',revision:1,values:{},runtime:{undo:{available:true,profileId:'balanced'}}});
+ assert.equal(app.get('undo-settings').disabled,false);
+ app.receive({type:'settingsValues',revision:2,values:{},runtime:{undo:{available:false,profileId:null}}});
+ assert.equal(app.get('undo-settings').disabled,true);
 });

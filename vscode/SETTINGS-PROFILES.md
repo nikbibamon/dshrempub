@@ -1,6 +1,10 @@
-# TVIJO DSHREM: settings profiles and JSON review
+# TVIJO DSHREM: settings profiles, typed diff and safe JSON
 
-Version reference: extension 0.10.51 manifest (37 keys). The export and preset picker below are proposed in the settings-profiles change; they are not available in a previously installed VSIX until a tested release is installed.
+Reference: extension 0.10.52 manifest (37 keys, contract version 1). The six
+profiles, the preview/compare view, Apply, Undo, import and export described here
+ship in this version. A previously installed VSIX does not have them until it is
+updated. Nothing in this document grants access: applying a profile writes only
+the listed User settings after one explicit confirmation.
 
 ## EN — choose a workflow, not a universal maximum
 
@@ -8,32 +12,77 @@ Version reference: extension 0.10.51 manifest (37 keys). The export and preset p
 |---|---|---|---|
 | Manual | First use, unfamiliar repository | 30 steps / USD 1 | Review edits and commands |
 | Balanced | Day-to-day work | 60 / USD 2 | Approved commands automatically, review edits |
-| Bounded full auto | Repeated coding in a trusted repository | 100 / USD 2 | Approved commands and automatic edits; keep access confirmation |
-| Research / audit | Investigations and architecture | 60 / USD 2 | Select Chat or read-only Plan; evidence first, no automatic edits |
+| Bounded full auto | Repeated coding in a trusted repository | 100 / USD 2 | Approved commands and automatic edits; access confirmation stays |
+| Research / audit | Investigations and architecture | 60 / USD 1 | Read-only Plan or Chat; evidence first, no writes, commands or commits, project context off |
 | Quality | Complex refactors / review | 100 / USD 5 | Peer-review request; review changes, verify tests |
-| Durable team | Long jobs on a Remote SSH host | Harness's own original root limits | Prepare Sol policy, check installed workers and explicitly enable Harness |
+| Durable team | Long jobs on a project host | Harness's own original root limits | Check installed workers first, then enable Harness separately |
 
-These are starting values, not measured quality, speed or cost guarantees. Model routes must be available. Chat collaboration does not control the local Agent step loop or start a persistent host team. A local Agent cap does not change a Harness budget, account limits, prepaid shared-project quotes or subscription quotas.
+These are starting values, not measured quality, speed or cost guarantees. Model
+routes must be available. Chat collaboration does not control the local Agent step
+loop or start a persistent host team. A local Agent cap does not change a Harness
+budget, account limits, prepaid shared-project quotes or subscription quotas.
+
+### What a profile never changes
+
+`apiBase` (endpoint), `agentDefaultAccess`, `allowRootExtraAccess`,
+`browserAllowRoot` (rights), `bridge.enabled`, Telegram owner/enable/services
+(connectors), `sessionArchive.autoSync` and `agentReview.claudeEnabled`
+(consent), `orchestration.enabled` (Harness switch), controller/Python/state and
+browser paths (host), `pack`, `service` (catalogs), `ocrLanguages` (host) and
+`orchestration.profile` (fixed). Preview shows their current value for comparison
+and marks them as protected. "Full auto" means bounded automation, not a
+privilege bypass.
 
 ## RU — что выбрать для проекта
 
-Используйте **Bounded full auto** для повторяемых задач в своём репозитории, **Balanced** для обычной разработки, **Manual** для чужих проектов, **Research** для исследований, **Quality** для сложного рефакторинга и **Durable team** для многозадачного SSH-хоста. Для исследований вручную выберите Chat или Plan; пресет сам не меняет режим запуска.
+Используйте **Bounded full auto** для повторяемых задач в своём репозитории,
+**Balanced** для обычной разработки, **Manual** для чужих проектов, **Research**
+для исследований без записи, **Quality** для сложного рефакторинга и **Durable
+team** для задач на хосте проекта. Для исследований выберите Chat или Plan;
+профиль сам не меняет режим запуска.
 
-Полный автомат — автоматические *уже разрешённые* команды, локальные правки и Quick Edit, а не автоматическое получение Full/ExtraFullAccess. Agent по-прежнему учитывает доверие папки, проверку правил, границы команды, ограничения бюджета и тесты. Остальное требует отдельного подтверждения. Сохранённые разрешения папки могут отличаться от значений User/Remote settings.json. При переносе в другой проект заново проверьте их. Автокоммит по умолчанию выключен в пресетах; его можно явно включить как локальную точку восстановления (не push).
+Полный автомат — автоматические *уже разрешённые* команды, локальные правки и
+Quick Edit, а не автоматическое получение Full/ExtraFullAccess. Agent по-прежнему
+учитывает доверие папки, проверку правил, границы команды, лимит задачи и тесты.
+Сохранённые разрешения папки могут отличаться от User/Remote settings.json; при
+переносе в другой проект проверьте их заново. Автокоммит в Manual, Balanced,
+Research, Quality и Durable team выключен; в Bounded full auto он локальный и
+никогда не push.
 
-### Как экспортировать, обсудить с сервером и применить
+### Как это работает в интерфейсе
 
-1. Откройте Tvijo → Settings. В версии с этой функцией нажмите «Экспорт JSON» или «Копировать для обсуждения». Это аудит сохранённых эффективных значений на текущем extension host, не настоящий settings.json и не разрешение. Сначала дождитесь окончания сохранения настроек.
-2. Проверьте файл: `preferences` — переносимые значения из закрытого списка; `observedPermissionsAndBehavior` — наблюдаемое состояние, **не переносите его автоматически**; `omitted` — исключённые ключи (пути, endpoint, владелец Telegram, сервисы, произвольные ID, языки OCR и другие свободные строки). Нет автоматической отправки.
-3. По желанию вставьте отчёт в чат TVIJO/Platform с задачей: «Мой проект: [стек, тип задач, ограничения, тесты, допустимые действия]. Проверь ограничения и предложи только изменения известных ключей manifest. Отдельно опиши, что требуют подтверждения и что не работает на моём хосте. Покажи причину, diff и способ отката. Не применяй и не отправляй данные автоматически».
-4. «Рекомендуемые пресеты» открывает JSON на просмотр. Сравните с текущим User или Remote settings.json и перенесите только нужные ключи; не заменяйте весь файл. Для Remote SSH значения Machine относятся к удалённому extension host. Не добавляйте машинные настройки в общий Git-репозиторий.
-5. Откат: перед применением сохраните локальную копию settings.json в закрытом месте. Верните только изменённые ключи; проверьте фактические разрешения папки в меню доступа, состояние бота, Harness и следующий запуск. Не переносите секреты через настройки.
+1. Откройте Tvijo → Settings. В разделе «Рекомендуемые профили» выберите профиль
+   и нажмите «Предпросмотр / сравнение».
+2. Предпросмотр показывает для каждого ключа текущее и рекомендуемое значение,
+   область (User/Remote/Workspace), причину и защищённые ключи. Пока предпросмотр
+   не построен, кнопка применения выключена.
+3. «Применить выбранные изменения» пишет только перечисленные ключи в User
+   settings после одного подтверждения. Если рабочая область переопределяет
+   ключ, запись не выполняется и это видно в статусе. Если значение изменилось
+   после предпросмотра, применение отменяется целиком.
+4. «Отменить последнее изменение» возвращает прежние сохранённые значения только
+   для ключей, которые всё ещё равны применённым. Правки, сделанные после
+   применения, не перезаписываются.
+5. «Экспорт JSON» и «Копировать для обсуждения» дают аудит сохранённых
+   эффективных значений на этом extension host, а не settings.json и не
+   разрешение. `preferences` — переносимые значения из закрытого списка,
+   `observedPermissionsAndBehavior` — наблюдаемое состояние (не переносите
+   автоматически), `omitted` — исключённые ключи. Автоматической отправки нет.
+6. «Экспорт всех пресетов» сохраняет шесть профилей одним JSON со стабильными ID
+   и версией контракта — для аудита. Путей хоста, токенов и ID аккаунта там нет.
+7. «Импорт JSON» принимает версионированный аудит, рекомендацию сайта или
+   небольшой settings.json: неизвестные ключи отбрасываются, защищённые
+   отклоняются, URL, машинные пути и строки, похожие на ключи, отклоняются,
+   файл ограничен 64 КБ.
+8. «Спросить советника» открывает форму на сайте аккаунта. Расширение ничего не
+   отправляет само: форма просит осознанно вставить аудит и показывает, что
+   именно уйдёт на сервер.
 
 ### Полный список 37 ключей (префикс tvijo.)
 
 | Настройка | Рекомендация |
 |---|---|
-| model, agentModel | ds41f — начальный маршрут. Chat и local Agent выбираются отдельно; дорогой/сильный маршрут только после проверки доступности/задачи. |
+| model, agentModel | ds41f — начальный маршрут. Chat и local Agent выбираются отдельно; дорогой/сильный маршрут только после проверки доступности и задачи. |
 | reasoningMethod | plan-check для изменений; evidence-first для диагностики; peer-review для ревью. |
 | agentMode | single для предсказуемого чата; auto для выбора сервисом; council для ограниченного чата-review. |
 | workspaceContext, workspaceContextMaxBytes | ask + 200000; on только для доверенного проекта; до 1 MB локального сбора не увеличивает окно модели. |
@@ -55,8 +104,16 @@ These are starting values, not measured quality, speed or cost guarantees. Model
 | sessionArchive.autoSync | false до осознанного согласия на архивирование чатов. |
 | apiBase | Оставить проверенный адрес сервиса; не копировать чужой endpoint. |
 
-### Next step — personalization
+### Website advisor
 
-The audit is a read-only data format. A later server-side advisor can validate it, combine it with a user-provided project brief and capability checks, and return a typed, explained diff. Import should validate schema versions, reject unknown keys and host/permission changes, show the diff, get explicit consent and support rollback. No settings or rights are silently applied by the current implementation. Presets are static starting points; no automatic upload or server endpoint is added.
+The account website (Settings → Settings advisor) reuses the same contract: the
+same 37 typed keys and the same six profile IDs. The deterministic recommender
+needs no model call: it validates the pasted audit, applies schema/range checks,
+detects conflicts and returns a typed diff with reasons, warnings and required
+confirmations. A conversational explanation is optional, uses the existing
+account chat and quote only after an explicit action, and never becomes a command.
+The advisor result is an untrusted proposal: import it into the VSIX, review the
+diff and approve it there.
 
-Existing public guidance: https://dsh.tvijo.com/knowledge/settings-explained?lang=ru and https://dsh.tvijo.com/knowledge/agentroy-teams-and-costs?lang=ru.
+Existing public guidance: https://dsh.tvijo.com/knowledge/settings-explained?lang=ru
+and https://dsh.tvijo.com/knowledge/agentroy-teams-and-costs?lang=ru.
