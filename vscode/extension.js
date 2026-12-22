@@ -547,9 +547,8 @@ function activate(context) {
     { id: 'minimaxm4', name: 'MiniMax M4' },
     { id: 'kimik31', name: 'Kimi K3.1 Pro' },
     { id: 'gemini4neon', name: 'Gemini 4 Neon' },
-    { id: 'sonnet55', name: 'Claude Sonnet 5.5' },
-    { id: 'gpt62sol', name: 'GPT-6.2 Sol' },
-    { id: 'luna', name: 'GPT-6 Luna' }
+    { id: 'opus56', name: 'Claude Opus 5.6' },
+    { id: 'gpt63astra', name: 'GPT-6.3 Astra' }
   ];
   let catalogue = { at: 0, base: '', data: [] };
   async function refreshCatalogue(auth) {

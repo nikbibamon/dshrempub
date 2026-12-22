@@ -2,7 +2,7 @@
   "name": "tvijo-dshrem",
   "displayName": "Tvijo DSHREM",
   "description": "Managed coding and bounded reviews for shared projects with a per-task spending cap. Provider API credentials remain on the service.",
-  "version": "0.10.52",
+  "version": "0.10.53",
   "icon": "media/tvijo.png",
   "keywords": [
     "tvijo",
@@ -536,9 +536,8 @@
             "minimaxm4",
             "kimik31",
             "gemini4neon",
-            "sonnet55",
-            "gpt62sol",
-            "luna"
+            "opus56",
+            "gpt63astra"
           ],
           "markdownDescription": "%tvijo.model.description%",
           "enumDescriptions": [
@@ -553,8 +552,7 @@
             "%tvijo.model.enum.8%",
             "%tvijo.model.enum.9%",
             "%tvijo.model.enum.10%",
-            "%tvijo.model.enum.11%",
-            "%tvijo.model.enum.12%"
+            "%tvijo.model.enum.11%"
           ]
         },
         "tvijo.agentMode": {
@@ -628,9 +626,8 @@
             "minimaxm4",
             "kimik31",
             "gemini4neon",
-            "sonnet55",
-            "gpt62sol",
-            "luna"
+            "opus56",
+            "gpt63astra"
           ],
           "markdownDescription": "%tvijo.agentModel.description%",
           "enumDescriptions": [
@@ -645,8 +642,7 @@
             "%tvijo.agentModel.enum.8%",
             "%tvijo.agentModel.enum.9%",
             "%tvijo.agentModel.enum.10%",
-            "%tvijo.agentModel.enum.11%",
-            "%tvijo.agentModel.enum.12%"
+            "%tvijo.agentModel.enum.11%"
           ]
         },
         "tvijo.agentMaxSteps": {

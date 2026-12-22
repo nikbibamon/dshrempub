@@ -1,11 +1,10 @@
 <!-- changelog-latest:start (generated from CHANGELOG.md by scripts/sync-readme.cjs; edit CHANGELOG.md) -->
-## What's new in 0.10.52 — 2026-12-22 UTC (local VSIX candidate)
+## What's new in 0.10.53 — 2026-12-22 UTC (local VSIX candidate)
 
-- **Recommended profiles you can apply.** Six typed profiles (Manual, Balanced, Bounded full auto, Research, Quality, Durable team) show a current → recommended diff with scope and reason, and apply only the listed User settings after one explicit confirmation. Access, service endpoint, bridges, archive consent and the Harness switch are never changed.
-- **Undo restores only what the profile changed.** Previous stored values stay on this host; Undo restores a key only while it still holds the applied value, so a later edit is never overwritten.
-- **Import is a closed list.** A versioned audit, a recommendation or a small settings.json can be imported: unknown keys are dropped, protected keys refused, URLs, machine paths and credential-shaped values rejected, and the file capped at 64 KB.
-- **Six presets as plain JSON.** Export all presets with stable IDs and a contract version for audits; no host paths, tokens or account IDs.
-- **Ask Advisor opens the website form.** Nothing is uploaded automatically; the browser form asks for a deliberate paste and shows exactly what will be sent.
+- **Premium managed models.** The chat and Agent model menus now include MiniMax M4, Kimi K3.1 Pro, Gemini 4 Neon, Claude Opus 5.6 and GPT-6.3 Astra. The server remains authoritative: only enabled routes are selectable, and no provider name is shown in the client.
+- **Clear upgrade path.** Selecting a premium model during the sponsored preview now says that service credit is required and points to `https://dsh.tvijo.com/billing`; after a verified top-up the same model can be retried.
+- **Static list matches the gateway.** Claude Sonnet 5.5, GPT-6.2 Sol and GPT-6 Luna were removed from the offline fallback because the gateway no longer offers them.
+- **Model labels are neutral.** The client says “managed”, not an external provider brand.
 
 Earlier versions: the **Changelog** tab.
 <!-- changelog-latest:end -->
@@ -90,7 +89,7 @@ Choose **Configuration file example** in the help section or run **Tvijo: Open c
 
 # Tvijo DSHREM for VS Code
 
-Version 0.10.52. A project-scoped chat, bounded agent and coding-review client for the
+Version 0.10.53. A project-scoped chat, bounded agent and coding-review client for the
 Tvijo service (dsh.tvijo.com). Every task has a spending ceiling; provider credentials
 stay on the service unless you explicitly connect your own provider (BYOK).
 
@@ -569,7 +568,7 @@ The sections below retain earlier release behavior as history.
 
 Tvijo AI is the workspace brand. Centavra is the simple browser entry, DSHREM is the technical/editor entry. Use the **Usage** tab for your private receipts, provider/model, token counts, task limits and spend. `/usage`, `/connections`, `/guide` are available from chat or the command palette.
 
-Connection modes: managed Tvijo is active. OpenRouter and direct-provider BYOK currently save an explicit pilot preference only; no provider API key is collected and your route does not switch. Provider billing and any future Tvijo BYOK service plan must be agreed separately.
+Connection modes: managed Tvijo is active. External-provider and direct-provider BYOK currently save an explicit pilot preference only; no provider API key is collected and your route does not switch. Provider billing and any future Tvijo BYOK service plan must be agreed separately.
 
 [Workspace guide](https://dsh.tvijo.com/workspace-guide) · [Connections and cost illustration](https://dsh.tvijo.com/connections) · [Private usage](https://dsh.tvijo.com/usage). Unknown provider costs, subscription quotas and cache savings are not replaced with fictional zeros or percentages.
 
