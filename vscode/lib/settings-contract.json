@@ -113,9 +113,8 @@
         "minimaxm4",
         "kimik31",
         "gemini4neon",
-        "sonnet55",
-        "gpt62sol",
-        "luna"
+        "opus56",
+        "gpt63astra"
       ]
     },
     "tvijo.agentReview.claudeEnabled": {
@@ -263,9 +262,8 @@
         "minimaxm4",
         "kimik31",
         "gemini4neon",
-        "sonnet55",
-        "gpt62sol",
-        "luna"
+        "opus56",
+        "gpt63astra"
       ]
     },
     "tvijo.ocrLanguages": {
@@ -734,5 +732,5 @@
       ]
     }
   ],
-  "sha256": "fb3f3e38735c11ae8765528c5b13418b5cef22732c5696d0c1f74b7bd1dd2638"
+  "sha256": "d6523818c0849230301d808c9476635f01174c0d87904a0f6fc62aacc5999aef"
 }

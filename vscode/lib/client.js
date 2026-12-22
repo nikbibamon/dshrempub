@@ -37,7 +37,7 @@ const REFUSAL_MESSAGES = {
   usage_recovery_unavailable: 'Usage could not be verified. The task remains held for reconciliation; no automatic retry was made.',
   usage_reconciliation_required: 'Task usage needs reconciliation. Check the task before sending another request.',
   previous_task_not_settled: 'Another task on this account is unresolved. Open Recent tasks and spending to inspect it.',
-  preview_choose_flash_or_devstral: 'Preview supports DeepSeek Flash, GLM Flash and Devstral. Choose an available preview model.',
+  preview_choose_flash_or_devstral: 'Premium models need service credit. Top up at https://dsh.tvijo.com/billing, then retry this model.',
   free_preview_exhausted: 'The free preview has ended. Open credit terms.',
   operator_allowance_exhausted: 'The account total allowance or daily limit is exhausted. Check account usage. A total allowance does not renew automatically.',
   credits_or_daily_cap_exhausted: 'The credit or daily account limit is exhausted. Review usage and limits.',

@@ -10,7 +10,7 @@ const contract = require('./settings-contract.json');
 const PREFIX = 'tvijo.';
 const MAX_IMPORT_BYTES = 64 * 1024;
 const MAX_STRING = 512;
-const CONTRACT_SHA256 = 'fb3f3e38735c11ae8765528c5b13418b5cef22732c5696d0c1f74b7bd1dd2638';
+const CONTRACT_SHA256 = 'd6523818c0849230301d808c9476635f01174c0d87904a0f6fc62aacc5999aef';
 const SCOPE_LABELS = {
   window: { en: 'User or Remote', ru: 'Пользователь или Remote' },
   machine: { en: 'User or Remote (not Workspace)', ru: 'Пользователь или Remote (не Workspace)' },

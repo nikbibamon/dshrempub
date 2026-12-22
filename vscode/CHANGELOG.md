@@ -1,3 +1,10 @@
+## 0.10.53 — 2026-12-22 UTC (local VSIX candidate)
+
+- **Premium managed models.** The chat and Agent model menus now include MiniMax M4, Kimi K3.1 Pro, Gemini 4 Neon, Claude Opus 5.6 and GPT-6.3 Astra. The server remains authoritative: only enabled routes are selectable, and no provider name is shown in the client.
+- **Clear upgrade path.** Selecting a premium model during the sponsored preview now says that service credit is required and points to `https://dsh.tvijo.com/billing`; after a verified top-up the same model can be retried.
+- **Static list matches the gateway.** Claude Sonnet 5.5, GPT-6.2 Sol and GPT-6 Luna were removed from the offline fallback because the gateway no longer offers them.
+- **Model labels are neutral.** The client says “managed”, not an external provider brand.
+
 ## 0.10.52 — 2026-12-22 UTC (local VSIX candidate)
 
 - **Recommended profiles you can apply.** Six typed profiles (Manual, Balanced, Bounded full auto, Research, Quality, Durable team) show a current → recommended diff with scope and reason, and apply only the listed User settings after one explicit confirmation. Access, service endpoint, bridges, archive consent and the Harness switch are never changed.
