@@ -2566,7 +2566,13 @@ function activate(context) {
     const plan = changes.map(change => ({ ...change, previous: before[change.key] }));
     return require('./lib/settings-apply').applyWithRollback(plan, {
       serialize: work => settingsWriteQueue(work),
-      update: (key, value) => config.update(key.slice('tvijo.'.length), value, vscode.ConfigurationTarget.Global),
+      update: async (key, value) => {
+        await config.update(key.slice('tvijo.'.length), value, vscode.ConfigurationTarget.Global);
+        // A policy or another scope may keep a different effective value; never report success for it.
+        if (JSON.stringify(settingsValues()[key]) !== JSON.stringify(value)) {
+          throw new Error(L('VS Code kept a different effective value for ', 'VS Code сохранил другое действующее значение для ') + key);
+        }
+      },
     });
   }
   function readinessProblem(plan) {
