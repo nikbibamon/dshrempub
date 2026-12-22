@@ -2617,6 +2617,26 @@ function activate(context) {
           await trackPermissionUpdate(permissionSetting && applyHere ? run : null, update);
           await refresh();
           await postChatState(permissionMessage);
+        } else if (message?.type === 'exportSettingsAudit' || message?.type === 'copySettingsAudit') {
+          // Re-read effective values on the extension host; never trust webview-supplied values.
+          const audit = require('./lib/settings-profiles').settingsAudit(settingsValues());
+          const content = JSON.stringify(audit, null, 2)+'\n';
+          if (message.type === 'copySettingsAudit') {
+            await vscode.env.clipboard.writeText(content);
+            vscode.window.showInformationMessage(L('Settings audit copied. Review before sharing.', 'Отчёт о настройках скопирован. Проверьте перед отправкой.'));
+          } else {
+            const uri = await vscode.window.showSaveDialog({ filters: { JSON: ['json'] }, saveLabel:L('Export settings audit','Экспорт отчёта о настройках') });
+            if (uri) {
+              await vscode.workspace.fs.writeFile(uri, Buffer.from(content,'utf8'));
+              vscode.window.showInformationMessage(L('Settings audit saved. Review before sharing.', 'Отчёт о настройках сохранён. Проверьте перед отправкой.'));
+            }
+          }
+        } else if (message?.type === 'previewSettingsPreset') {
+          const items = require('./lib/settings-profiles').presets.map(p=>({
+            label: L(p.en,p.ru),description:L(p.descriptionEn,p.descriptionRu),preset:p
+          }));
+          const selected = await vscode.window.showQuickPick(items,{title:L('Recommended settings · preview only','Рекомендуемые настройки · только предпросмотр')});
+          if(selected) await showDocument('json',JSON.stringify(selected.preset.settings,null,2)+'\n');
         } else if (message?.type === 'openSetting' && typeof message.key === 'string' && Object.hasOwn(settingProperties(), message.key)) {
           await vscode.commands.executeCommand(vscode.env.remoteName && settingProperties()[message.key].scope==='machine' ? 'workbench.action.openRemoteSettings' : 'workbench.action.openSettings', '@id:' + message.key);
         } else if (message?.type === 'guideAction' && typeof message.id === 'string' && Object.hasOwn(GUIDE_ACTIONS, message.id)) {
