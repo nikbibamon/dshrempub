@@ -5,6 +5,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { constants } = require('node:fs');
 const core = require('./lib/client');
+const missionControl = require('./lib/mission-control');
 const { approveDevice } = require('./lib/device-login');
 const organizationSetup = require('./lib/organization-setup');
 const packs = require('./lib/packs');
@@ -3314,6 +3315,51 @@ function activate(context) {
       await vscode.window.showWarningMessage(hint + ' — ' + url);
     }));
   }
+  command('tvijo.missionControl', async () => {
+    const base = process.env.AIOS_CONTINUITY_URL || missionControl.DEFAULT_CONTINUITY_URL;
+    let token = process.env.AIOS_CONTINUITY_TOKEN || await context.secrets.get('tvijo.continuityToken');
+    if (!token) {
+      token = await vscode.window.showInputBox({
+        title: L('AI OS continuity token', 'Токен continuity AI OS'),
+        password: true,
+        ignoreFocusOut: true,
+        prompt: L('Stored in VS Code SecretStorage. Never add it to settings.json or source files.',
+          'Хранится в SecretStorage VS Code. Не добавляйте токен в settings.json или код.'),
+      });
+      if (!token) return;
+      await context.secrets.store('tvijo.continuityToken', token);
+    }
+    let view;
+    try {
+      view = await missionControl.fetchGlobal({ base, token });
+    } catch (error) {
+      if (error?.code === 'auth_denied') await context.secrets.delete('tvijo.continuityToken');
+      const messages = {
+        auth_denied: L('Mission Control rejected the token. Run the command again to enter a new one.',
+          'Mission Control отклонил токен. Запустите команду снова и введите новый.'),
+        global_unavailable: L('Mission Control is not configured or unavailable on this host.',
+          'Mission Control не настроен или недоступен на этом хосте.'),
+        contract_mismatch: L('Mission Control answered an unsupported contract.',
+          'Mission Control вернул неподдерживаемый контракт.'),
+        network: L('Could not reach Mission Control. Check AIOS_CONTINUITY_URL.',
+          'Не удалось связаться с Mission Control. Проверьте AIOS_CONTINUITY_URL.'),
+        bad_url: L('AIOS_CONTINUITY_URL must be https (http only for localhost).',
+          'AIOS_CONTINUITY_URL должен быть https (http только для localhost).'),
+      };
+      await vscode.window.showErrorMessage('Tvijo: ' + (messages[error?.code] || L('Could not load Mission Control.', 'Не удалось загрузить Mission Control.')));
+      return;
+    }
+    const panel = vscode.window.createWebviewPanel(
+      'tvijo.missionControl',
+      L('Tvijo · Mission Control', 'Tvijo · Центр управления'),
+      vscode.ViewColumn.Active,
+      { enableScripts: false, localResourceRoots: [] },
+    );
+    panel.webview.html = missionControl.renderHtml(view, {
+      lang: uiLocale(),
+      nonce: randomUUID().replace(/-/g, ''),
+    });
+  });
   command('tvijo.sessionCustomizations', () => openSessionPanel('openSessionSettings'));
 
   const sessionSettingsCommands = {
