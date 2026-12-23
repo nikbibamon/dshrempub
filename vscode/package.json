@@ -116,6 +116,12 @@
         "category": "Tvijo"
       },
       {
+        "command": "tvijo.missionControl",
+        "title": "%tvijo.missionControl.title%",
+        "category": "Tvijo",
+        "icon": "$(broadcast)"
+      },
+      {
         "command": "tvijo.showSessions",
         "title": "%tvijo.showSessions.title%",
         "category": "Tvijo",
