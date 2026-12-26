@@ -50,6 +50,7 @@ function extensionHost() {
     if (route === '/tasks' && options.method === 'POST') return Response.json({ id: 'task-a', project_id: 'p-a', thread_id: 't-a' });
     if (route === '/tasks/task-a/chat') return Response.json({ choices: [{ message: { content: 'Assistant reply' } }], task: { spent_usd: '0', held_usd: '0' } });
     if (route === '/tasks/task-a' || route === '/tasks/task-a/cancel') return Response.json({ status: 'completed', budget: { held_usd: '0' } });
+    if (route.startsWith('/session-archives/') && options.method === 'PUT') return Response.json({ id: route.split('/').at(-1), saved: true });
     throw new Error('Unexpected URL ' + route);
   };
   provider.resolveWebviewView({ webview: { cspSource: 'test:', onDidReceiveMessage: fn => { receive = fn; return disposable; }, postMessage: async message => { posts.push(message); } }, onDidDispose() {} });
@@ -109,7 +110,26 @@ test('B12 project-key login opens common thread by default and restores the last
   assert.equal(app.urls.length,before);
  }finally{app.close();}
 });
-test('B12 default thread is scoped by tenant/project and inaccessible old thread falls back to current list',async()=>{
+test('shared-thread archive uses the supported PUT /session-archives/{id} contract', () => {
+  const { sharedThreadArchive } = require('../lib/session-archive');
+  const archive = sharedThreadArchive('tenant-a', {
+    projectId: 'p-a', threadId: 't-a', threadTitle: 'Browser thread',
+  }, [{ role: 'user', content: 'Browser history' }, { role: 'assistant', content: 'Answer with sk-secret-value' }],
+  ['sk-secret-value']);
+  assert.match(archive.id, /^[0-9a-f]{64}$/);
+  assert.deepEqual(archive.body, {
+    title: 'Browser thread',
+    messages: [
+      { role: 'user', content: 'Browser history' },
+      { role: 'assistant', content: 'Answer with [redacted]' },
+    ],
+  });
+  assert.equal(archive.id, sharedThreadArchive('tenant-a', {
+    projectId: 'p-a', threadId: 't-a', threadTitle: 'Browser thread',
+  }, [{ role: 'user', content: 'Browser history' }]).id, 'id is stable per scope/project/thread');
+  assert.throws(() => sharedThreadArchive('tenant-a', { projectId: 'p-a' }, []), /shared_thread_required/);
+});
+test('B12 default thread is scoped by tenant/project and inaccessible old thread falls back to current list', async()=>{
  const state=workspaceState({workspaceState:memory()});
  await state.select('tenant-a',{id:'p-a'},{id:'last'});
  await state.select('tenant-a',{id:'p-b'});

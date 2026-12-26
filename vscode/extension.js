@@ -3411,9 +3411,12 @@ function activate(context) {
       if (message.action === 'archiveThread' && scope) {
         const auth = await localSessionAuth(), thread = shared.selection(scope);
         if (auth.viewScope !== message.scopeKey || !thread?.threadId || auth.kind === 'project') return;
-        const receipt = await client().request('/session-archives/from-thread', { method:'POST', token:auth.access_token,
-          body:{project:thread.projectId, thread:thread.threadId}, timeoutMs:12000 });
-        if (receipt?.saved !== true) throw new Error(sessionCopy(uiLocale()).archiveFailed);
+        const history = shared.history(scope);
+        if (!history.length) throw new Error(sessionCopy(uiLocale()).archiveFailed);
+        const archive = sessionArchive.sharedThreadArchive(scope, thread, history, [auth.access_token]);
+        const receipt = await client().request('/session-archives/' + archive.id, { method:'PUT', token:auth.access_token,
+          body: archive.body, timeoutMs:12000 });
+        if (receipt?.id !== archive.id || receipt?.saved !== true) throw new Error(sessionCopy(uiLocale()).archiveFailed);
         if (await isCurrentAuth(auth)) await view.webview.postMessage({type:'sessionChanged',scopeKey,status:sessionCopy(uiLocale()).synced});
         return;
       }
