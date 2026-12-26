@@ -50,4 +50,17 @@ function fit(body) {
   return { title: body.title.slice(0, 200), messages };
 }
 
-module.exports = { snapshot, archiveId, transcript, stableId, titleOf, fit, LIMITS };
+function sharedThreadArchive(scope, selection, history, secrets = []) {
+  if (!scope || !selection?.projectId || !selection?.threadId) throw new Error('shared_thread_required');
+  const title = selection.threadTitle || titleOf(history) || 'Tvijo';
+  const normalized = (Array.isArray(history) ? history : []).map(item => (
+    item?.role === 'user' && typeof item.question !== 'string' && typeof item.content === 'string'
+      ? { ...item, question: item.content }
+      : item
+  ));
+  const body = fit(snapshot({ title, history: normalized }, 'Tvijo', secrets));
+  const id = stableId(scope, 'shared:' + selection.projectId + ':' + selection.threadId);
+  return { id, body };
+}
+
+module.exports = { snapshot, archiveId, transcript, stableId, titleOf, fit, LIMITS, sharedThreadArchive };
